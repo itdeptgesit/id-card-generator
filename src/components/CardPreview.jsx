@@ -93,9 +93,17 @@ export default function CardPreview({
     };
   }, [cardRef, activeSide, onPhotoChange]);
 
+  const brightness = photoConfig.brightness ?? 100;
+  const contrast = photoConfig.contrast ?? 100;
+  const saturation = photoConfig.saturation ?? 100;
+  const hue = photoConfig.hue ?? 0;
+  const sepia = photoConfig.sepia ?? 0;
+  const grayscale = photoConfig.grayscale ?? 0;
+  const blur = photoConfig.blur ?? 0;
+
   const transformStyle = {
     transform: `translate(${photoConfig.posX}px, ${photoConfig.posY}px) scale(${photoConfig.zoom / 100}) rotate(${photoConfig.rotation}deg) scaleX(${photoConfig.flipH ? -1 : 1})`,
-    filter: `brightness(${photoConfig.brightness}%) contrast(${photoConfig.contrast}%)`,
+    filter: `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%) hue-rotate(${hue}deg) sepia(${sepia}%) grayscale(${grayscale}%) blur(${blur}px)`,
     cursor: isPointerDown ? 'grabbing' : 'grab',
   };
 

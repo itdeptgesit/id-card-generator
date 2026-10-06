@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState } from 'react';
-import { Eraser, RotateCcw, Undo2, Check, X, Sliders } from 'lucide-react';
+import { Eraser, RotateCcw, Undo2, Check, X, Sparkles, Wand2, Paintbrush } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -12,12 +12,33 @@ export default function EraserModal({
 }) {
   const canvasRef = useRef(null);
   const origCanvasRef = useRef(null);
+  const smoothCanvasRef = useRef(null);
   const isDrawingRef = useRef(false);
 
-  const [brushMode, setBrushMode] = useState('erase'); // 'erase' | 'restore'
-  const [brushSize, setBrushSize] = useState(24);
+  const [brushMode, setBrushMode] = useState('smooth'); // 'smooth' | 'erase' | 'restore'
+  const [brushSize, setBrushSize] = useState(28);
   const [brushBlur, setBrushBlur] = useState(2);
+  const [smoothStrength, setSmoothStrength] = useState(0.5); // 0.2 to 0.8
+  const [smoothBlurRadius, setSmoothBlurRadius] = useState(5); // 2px to 10px
   const [historyStack, setHistoryStack] = useState([]);
+
+  // Pre-render canvas untuk layer kehalusan kulit (skin smoothing layer)
+  const updateSmoothLayer = (blurPx = smoothBlurRadius) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const w = canvas.width;
+    const h = canvas.height;
+
+    const sCanvas = document.createElement('canvas');
+    sCanvas.width = w;
+    sCanvas.height = h;
+    const sCtx = sCanvas.getContext('2d');
+
+    // Filter kehalusan kulit: blur lembut + sedikit kontras & kecerahan ideal
+    sCtx.filter = `blur(${blurPx}px) brightness(102%) contrast(104%) saturate(102%)`;
+    sCtx.drawImage(canvas, 0, 0, w, h);
+    smoothCanvasRef.current = sCanvas;
+  };
 
   // Inisialisasi Canvas saat modal dibuka
   useEffect(() => {
@@ -44,6 +65,9 @@ export default function EraserModal({
       ctx.clearRect(0, 0, w, h);
       ctx.drawImage(img, 0, 0, w, h);
 
+      // Inisialisasi layer kehalusan kulit
+      updateSmoothLayer(smoothBlurRadius);
+
       // Simpan snapshot awal ke history
       const initialData = ctx.getImageData(0, 0, w, h);
       setHistoryStack([initialData]);
@@ -58,6 +82,13 @@ export default function EraserModal({
     };
     img.src = currentPhotoSrc;
   }, [isOpen, currentPhotoSrc, originalPhotoSrc]);
+
+  // Perbarui smooth layer saat radius blur diubah
+  useEffect(() => {
+    if (isOpen && canvasRef.current) {
+      updateSmoothLayer(smoothBlurRadius);
+    }
+  }, [smoothBlurRadius, isOpen]);
 
   // Pointer event handlers (mouse and touch unified)
   const getCanvasCoords = (e) => {
@@ -78,16 +109,30 @@ export default function EraserModal({
     const ctx = canvas.getContext('2d');
 
     ctx.save();
-    if (brushBlur > 0) {
-      ctx.filter = `blur(${brushBlur}px)`;
-    }
 
     if (brushMode === 'erase') {
+      if (brushBlur > 0) ctx.filter = `blur(${brushBlur}px)`;
       ctx.globalCompositeOperation = 'destination-out';
       ctx.beginPath();
       ctx.arc(coords.x, coords.y, brushSize, 0, Math.PI * 2, false);
       ctx.fill();
-    } else if (origCanvasRef.current) {
+    } else if (brushMode === 'smooth') {
+      if (!smoothCanvasRef.current) {
+        updateSmoothLayer(smoothBlurRadius);
+      }
+      const sCanvas = smoothCanvasRef.current;
+      if (sCanvas) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(coords.x, coords.y, brushSize, 0, Math.PI * 2, false);
+        ctx.clip();
+        ctx.globalAlpha = smoothStrength; // kekuatan kehalusan (transparansi per usapan)
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.drawImage(sCanvas, 0, 0);
+        ctx.restore();
+      }
+    } else if (brushMode === 'restore' && origCanvasRef.current) {
+      if (brushBlur > 0) ctx.filter = `blur(${brushBlur}px)`;
       ctx.save();
       ctx.beginPath();
       ctx.arc(coords.x, coords.y, brushSize, 0, Math.PI * 2, false);
@@ -130,8 +175,38 @@ export default function EraserModal({
         const ctx = canvas.getContext('2d');
         const snap = ctx.getImageData(0, 0, canvas.width, canvas.height);
         setHistoryStack((prev) => [...prev.slice(-15), snap]);
+        // Update smooth layer agar sapuan berikutnya berurutan
+        updateSmoothLayer(smoothBlurRadius);
       }
     }
+  };
+
+  // Auto Smooth Seluruh Wajah / Kulit 1-Klik
+  const handleAutoSmoothAll = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+
+    const sCanvas = document.createElement('canvas');
+    sCanvas.width = w;
+    sCanvas.height = h;
+    const sCtx = sCanvas.getContext('2d');
+
+    sCtx.filter = `blur(${smoothBlurRadius}px) brightness(102%) contrast(104%) saturate(102%)`;
+    sCtx.drawImage(canvas, 0, 0, w, h);
+
+    ctx.save();
+    ctx.globalAlpha = smoothStrength;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(sCanvas, 0, 0);
+    ctx.restore();
+
+    // Simpan snapshot ke history
+    const snap = ctx.getImageData(0, 0, w, h);
+    setHistoryStack((prev) => [...prev.slice(-15), snap]);
+    updateSmoothLayer(smoothBlurRadius);
   };
 
   // Undo Action
@@ -146,6 +221,7 @@ export default function EraserModal({
       const ctx = canvas.getContext('2d');
       ctx.putImageData(previousState, 0, 0);
       setHistoryStack(newStack);
+      updateSmoothLayer(smoothBlurRadius);
     }
   };
 
@@ -165,12 +241,12 @@ export default function EraserModal({
         {/* Modal Header */}
         <div className="flex items-center justify-between px-3 sm:px-6 py-3 sm:py-4 border-b border-border bg-secondary/30">
           <div className="flex items-center gap-2 sm:gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-secondary border border-border text-foreground flex items-center justify-center shrink-0">
-              <Eraser className="w-4 h-4" />
+            <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-500 flex items-center justify-center shrink-0">
+              <Sparkles className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="font-semibold text-foreground text-sm">Sikat Manual (Hapus &amp; Pulihkan)</h3>
-              <p className="text-xs text-muted-foreground hidden sm:block">Sentuh atau usap kursor pada kanvas untuk mengedit</p>
+              <h3 className="font-semibold text-foreground text-sm">Edit &amp; Haluskan Wajah (Retouch Tool)</h3>
+              <p className="text-xs text-muted-foreground hidden sm:block">Gunakan kuas untuk menghaluskan kulit muka atau menghapus latar</p>
             </div>
           </div>
           <Button
@@ -186,21 +262,36 @@ export default function EraserModal({
         {/* Modal Body */}
         <div className="p-3 sm:p-6 overflow-y-auto flex flex-col gap-3 sm:gap-4">
           {/* Mode Buttons & Undo */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1 sm:gap-2 p-1 bg-secondary/40 rounded-xl border border-border/50">
+          <div className="flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
+            <div className="flex items-center gap-1 p-1 bg-secondary/40 rounded-xl border border-border/50">
+              <Button
+                type="button"
+                size="sm"
+                variant={brushMode === 'smooth' ? 'default' : 'ghost'}
+                onClick={() => setBrushMode('smooth')}
+                className={cn(
+                  "gap-1.5 text-xs h-8 rounded-lg transition-all",
+                  brushMode === 'smooth' && "bg-amber-500 text-black hover:bg-amber-400 font-semibold shadow-sm"
+                )}
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>Haluskan Kulit</span>
+              </Button>
+
               <Button
                 type="button"
                 size="sm"
                 variant={brushMode === 'erase' ? 'default' : 'ghost'}
                 onClick={() => setBrushMode('erase')}
                 className={cn(
-                  "gap-1.5 text-xs h-8 rounded-lg",
+                  "gap-1.5 text-xs h-8 rounded-lg transition-all",
                   brushMode === 'erase' && "bg-destructive text-destructive-foreground hover:bg-destructive/90 shadow-sm"
                 )}
               >
                 <Eraser className="w-3.5 h-3.5 shrink-0" />
                 <span>Hapus</span>
               </Button>
+
               <Button
                 type="button"
                 size="sm"
@@ -230,6 +321,24 @@ export default function EraserModal({
             </Button>
           </div>
 
+          {/* Quick Auto Smooth Button when in Smooth Mode */}
+          {brushMode === 'smooth' && (
+            <div className="flex items-center justify-between p-2 rounded-xl border border-amber-500/20 bg-amber-500/10 text-xs">
+              <span className="text-foreground/90 font-medium flex items-center gap-1.5">
+                <Wand2 className="w-3.5 h-3.5 text-amber-500" />
+                Ingin instan tanpa usap kuas?
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleAutoSmoothAll}
+                className="h-7 text-xs bg-amber-500 hover:bg-amber-400 text-black font-semibold rounded-lg"
+              >
+                Auto Haluskan Seluruh Kulit
+              </Button>
+            </div>
+          )}
+
           {/* Canvas Area with Checkerboard Background */}
           <div className="relative rounded-xl border border-border overflow-hidden bg-zinc-950 flex items-center justify-center min-h-[200px] sm:min-h-[300px] max-h-[300px] sm:max-h-[420px]">
             <div
@@ -241,68 +350,85 @@ export default function EraserModal({
             />
             <canvas
               ref={canvasRef}
-              className="relative max-h-[280px] sm:max-h-[380px] max-w-full object-contain cursor-crosshair drop-shadow-md"
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
               onPointerCancel={handlePointerUp}
-              style={{ touchAction: 'none' }}
+              className="relative z-10 max-w-full max-h-[300px] sm:max-h-[420px] object-contain cursor-crosshair touch-none"
             />
           </div>
 
-          {/* Brush Sliders */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 p-3 sm:p-3.5 rounded-xl bg-secondary/30 border border-border">
+          {/* Sliders Control */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
             <div className="space-y-1.5">
-              <div className="flex justify-between text-xs font-medium">
-                <span className="text-muted-foreground">Ukuran Sikat</span>
-                <span className="text-muted-foreground font-mono">{brushSize}px</span>
+              <div className="flex justify-between items-center text-xs">
+                <span className="font-medium text-foreground">Ukuran Kuas</span>
+                <span className="font-mono text-muted-foreground">{brushSize}px</span>
               </div>
               <input
                 type="range"
-                min="4"
-                max="90"
+                min="6"
+                max="80"
                 value={brushSize}
                 onChange={(e) => setBrushSize(Number(e.target.value))}
-                className="w-full accent-white h-1.5 bg-secondary rounded-lg appearance-none cursor-pointer"
+                className="w-full accent-amber-500 cursor-pointer h-1.5 bg-secondary rounded-lg appearance-none"
               />
             </div>
 
-            <div className="space-y-1.5">
-              <div className="flex justify-between text-xs font-medium">
-                <span className="text-muted-foreground">Kehalusan Tepi (Blur)</span>
-                <span className="text-muted-foreground font-mono">{brushBlur}px</span>
+            {brushMode === 'smooth' ? (
+              <div className="space-y-1.5">
+                <div className="flex justify-between items-center text-xs">
+                  <span className="font-medium text-foreground">Intensitas Halus</span>
+                  <span className="font-mono text-muted-foreground">{Math.round(smoothStrength * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="0.2"
+                  max="0.8"
+                  step="0.05"
+                  value={smoothStrength}
+                  onChange={(e) => setSmoothStrength(Number(e.target.value))}
+                  className="w-full accent-amber-500 cursor-pointer h-1.5 bg-secondary rounded-lg appearance-none"
+                />
               </div>
-              <input
-                type="range"
-                min="0"
-                max="15"
-                value={brushBlur}
-                onChange={(e) => setBrushBlur(Number(e.target.value))}
-                className="w-full accent-white h-1.5 bg-secondary rounded-lg appearance-none cursor-pointer"
-              />
-            </div>
+            ) : (
+              <div className="space-y-1.5">
+                <div className="flex justify-between items-center text-xs">
+                  <span className="font-medium text-foreground">Kelembutan Pinggir (Blur)</span>
+                  <span className="font-mono text-muted-foreground">{brushBlur}px</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="10"
+                  value={brushBlur}
+                  onChange={(e) => setBrushBlur(Number(e.target.value))}
+                  className="w-full accent-amber-500 cursor-pointer h-1.5 bg-secondary rounded-lg appearance-none"
+                />
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Footer Actions */}
-        <div className="flex items-center justify-end gap-3 px-3 sm:px-6 py-3 sm:py-4 border-t border-border bg-secondary/20">
+        {/* Modal Footer */}
+        <div className="flex items-center justify-end gap-2 px-3 sm:px-6 py-3 sm:py-4 border-t border-border bg-secondary/30">
           <Button
             type="button"
             variant="outline"
             size="sm"
             onClick={onClose}
-            className="rounded-xl"
+            className="text-xs h-9 rounded-xl border-border hover:bg-secondary"
           >
             Batal
           </Button>
           <Button
             type="button"
-            variant="default"
             size="sm"
             onClick={handleSaveResult}
-            className="font-semibold gap-1.5 shadow-sm rounded-xl"
+            className="text-xs h-9 gap-1.5 bg-amber-500 hover:bg-amber-400 text-black font-semibold rounded-xl shadow-sm"
           >
-            <Check className="w-4 h-4 shrink-0" /> Gunakan Hasil
+            <Check className="w-4 h-4" />
+            <span>Simpan Hasil Retouch Foto</span>
           </Button>
         </div>
       </div>

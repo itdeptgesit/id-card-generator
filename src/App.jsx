@@ -58,6 +58,11 @@ const DEFAULT_PHOTO_PRESET = {
   flipH: false,
   brightness: 100,
   contrast: 100,
+  saturation: 100,
+  hue: 0,
+  sepia: 0,
+  grayscale: 0,
+  blur: 0,
 };
 
 const TEMPLATE_DEFAULTS = {
@@ -147,6 +152,7 @@ const initialTemplate = getTemplateState('gesit');
             onNewPhotoUploaded={handleNewPhotoUploaded}
             onResetPhoto={handleResetPhoto}
             originalPhotoSrc={originalPhotoSrc}
+            onOpenRetouch={() => setIsEraserOpen(true)}
           />
 
           <BackgroundTools
