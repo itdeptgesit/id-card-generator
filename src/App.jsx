@@ -125,6 +125,19 @@ const initialTemplate = getTemplateState('gesit');
     setPhotoConfig({ src: t.src, ...t.preset });
   };
 
+  const handleEditCard = (card) => {
+    if (!card?.cardData || !card?.photoConfig) {
+      alert('Kartu lama belum punya data edit. Simpan ulang kartu ini dengan versi aplikasi terbaru.');
+      return;
+    }
+    setCardData(card.cardData);
+    setPhotoConfig(card.photoConfig);
+    setOriginalPhotoSrc(card.photoConfig.src);
+    setCustomBgUrl(card.customBgUrl || null);
+    setBatchList((prev) => prev.filter((item) => item.id !== card.id));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   return (
     <div className="min-h-screen">
       {/* Header */}
@@ -191,6 +204,8 @@ const initialTemplate = getTemplateState('gesit');
           cardData={cardData}
           photoConfig={photoConfig}
           onResetForNextCard={handleResetForNextCard}
+          onEditCard={handleEditCard}
+          customBgUrl={customBgUrl}
           batchList={batchList}
           setBatchList={setBatchList}
         />

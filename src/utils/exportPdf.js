@@ -128,6 +128,26 @@ export async function exportA4BatchTenCardsPdf({
   const totalGridH = 5 * cardH + 4 * rowGap; // 286 mm
   const startY = (297 - totalGridH) / 2; // 5.5 mm (margin atas-bawah simetris)
 
+  // Mode hemat 1 lembar: 5 kartu depan + 5 kartu belakang pada slot tersisa.
+  // Dipakai saat antrean tepat 5 kartu agar tidak membuat PDF 2 halaman.
+  if (includeBackPage && defaultBackImg && cardList.length === 5) {
+    for (let slot = 0; slot < 10; slot++) {
+      const col = slot % 2;
+      const row = Math.floor(slot / 2);
+      const x = startX + col * (cardW + colGap);
+      const y = startY + row * (cardH + rowGap);
+      const isFront = slot < 5;
+      const cardItem = cardList[slot % 5];
+      const imgToDraw = isFront ? cardItem.frontImage : (cardItem.backImage || defaultBackImg);
+      if (imgToDraw) {
+        pdf.addImage(imgToDraw, 'PNG', x, y, cardW, cardH, undefined, 'FAST');
+        drawCropMarks(pdf, x, y, cardW, cardH);
+      }
+    }
+    pdf.save(filename);
+    return;
+  }
+
   // ================= HALAMAN 1: 10 KARTU DEPAN =================
   for (let slot = 0; slot < 10; slot++) {
     const col = slot % 2;

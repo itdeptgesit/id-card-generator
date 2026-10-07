@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState } from 'react';
-import { Eraser, RotateCcw, Undo2, Check, X, Sparkles, Wand2, Paintbrush } from 'lucide-react';
+import { Eraser, RotateCcw, Undo2, Check, X, Sparkles, Wand2, Paintbrush, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -15,7 +15,21 @@ export default function EraserModal({
   const smoothCanvasRef = useRef(null);
   const isDrawingRef = useRef(false);
 
-  const [brushMode, setBrushMode] = useState('smooth'); // 'smooth' | 'erase' | 'restore'
+  const [brushMode, setBrushMode] = useState('smooth'); // 'smooth' | 'brighten' | 'erase' | 'restore'
+  const [brightenStrength, setBrightenStrength] = useState(0.38); // targeted face brightening only
+
+  const createBrightenLayer = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const layer = document.createElement('canvas');
+    layer.width = canvas.width;
+    layer.height = canvas.height;
+    const ctx = layer.getContext('2d');
+    ctx.filter = 'brightness(124%) saturate(108%) contrast(102%)';
+    ctx.drawImage(canvas, 0, 0);
+    return layer;
+  }; 
+  const brightenCanvasRef = useRef(null);
   const [brushSize, setBrushSize] = useState(28);
   const [brushBlur, setBrushBlur] = useState(2);
   const [smoothStrength, setSmoothStrength] = useState(0.5); // 0.2 to 0.8
@@ -116,6 +130,16 @@ export default function EraserModal({
       ctx.beginPath();
       ctx.arc(coords.x, coords.y, brushSize, 0, Math.PI * 2, false);
       ctx.fill();
+    } else if (brushMode === 'brighten') {
+      if (!brightenCanvasRef.current) brightenCanvasRef.current = createBrightenLayer();
+      const bCanvas = brightenCanvasRef.current;
+      if (bCanvas) {
+        ctx.beginPath();
+        ctx.arc(coords.x, coords.y, brushSize, 0, Math.PI * 2, false);
+        ctx.clip();
+        ctx.globalAlpha = brightenStrength;
+        ctx.drawImage(bCanvas, 0, 0);
+      }
     } else if (brushMode === 'smooth') {
       if (!smoothCanvasRef.current) {
         updateSmoothLayer(smoothBlurRadius);
@@ -276,6 +300,20 @@ export default function EraserModal({
               >
                 <Sparkles className="w-3.5 h-3.5 shrink-0" />
                 <span>Haluskan Kulit</span>
+              </Button>
+
+              <Button
+                type="button"
+                size="sm"
+                variant={brushMode === 'brighten' ? 'default' : 'ghost'}
+                onClick={() => { setBrushMode('brighten'); brightenCanvasRef.current = null; }}
+                className={cn(
+                  "gap-1.5 text-xs h-8 rounded-lg transition-all",
+                  brushMode === 'brighten' && "bg-yellow-400 text-black hover:bg-yellow-300 font-semibold shadow-sm"
+                )}
+              >
+                <Sun className="w-3.5 h-3.5 shrink-0" />
+                <span>Cerah Muka</span>
               </Button>
 
               <Button

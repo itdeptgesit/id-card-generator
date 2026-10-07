@@ -27,6 +27,8 @@ export default function BatchPrintManager({
   cardData,
   photoConfig,
   onResetForNextCard,
+  onEditCard,
+  customBgUrl,
   batchList,
   setBatchList,
 }) {
@@ -75,6 +77,9 @@ export default function BatchPrintManager({
         department: cardData.department || 'DIVISI',
         frontImage: frontImgData,
         backImage: backImgData,
+        cardData: { ...cardData },
+        photoConfig: { ...photoConfig },
+        customBgUrl: customBgUrl || null,
         createdAt: new Date().toLocaleTimeString('id-ID'),
       };
 
@@ -223,6 +228,14 @@ export default function BatchPrintManager({
                       title="Hapus kartu ini dari slot"
                     >
                       <Trash2 className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onEditCard?.(card)}
+                      className="flex-shrink-0 p-1 rounded-md border border-border text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
+                      title="Edit kartu ini"
+                    >
+                      <span className="text-[10px] font-bold">Edit</span>
                     </button>
                   </div>
                 ) : (
