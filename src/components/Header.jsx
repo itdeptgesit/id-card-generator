@@ -1,48 +1,13 @@
 import React from 'react';
-import { CreditCard, Sun, Moon, ChevronDown, Building2 } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { CreditCard, Sun, Moon, ChevronDown, Building2, Sparkles, Layers } from 'lucide-react';
+import { Button, IconButton, SegmentedControl, useFujiConfig } from '@fujiui/react';
 
-function Segment({ active, onClick, title, children }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={title}
-      className={cn(
-        'relative inline-flex h-7 items-center gap-1.5 rounded-[6px] px-2.5 text-xs font-medium whitespace-nowrap transition-colors duration-150',
-        active
-          ? 'bg-card text-foreground shadow-sm ring-1 ring-border'
-          : 'text-muted-foreground hover:text-foreground'
-      )}
-    >
-      {children}
-    </button>
-  );
-}
-
-function Group({ children, className }) {
-  return (
-    <div
-      className={cn(
-        'inline-flex items-center gap-0.5 rounded-lg border border-border/70 bg-muted/50 p-0.5',
-        className
-      )}
-    >
-      {children}
-    </div>
-  );
-}
-
-export default function Header({
-  companyTemplate,
-  setCompanyTemplate,
-  theme = 'dark',
-  toggleTheme,
-}) {
+export default function Header({ companyTemplate, setCompanyTemplate }) {
+  const { theme, setTheme, material, setMaterial } = useFujiConfig();
   const isGesit = companyTemplate === 'gesit';
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-border/70 bg-background/95 backdrop-blur-xl supports-[backdrop-filter]:bg-background/85 transition-colors duration-200">
+    <header className="sticky top-0 z-40 w-full border-b border-border bg-background backdrop-blur-xl transition-colors duration-200 no-print">
       {/* Brand accent line */}
       <div className="h-[3px] w-full flex">
         <span className="h-full w-16 bg-[#BE913B]" />
@@ -51,11 +16,10 @@ export default function Header({
       </div>
 
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:px-6">
-
-        {/* ── Brand ── */}
+        {/* Brand */}
         <div className="flex min-w-0 items-center gap-2.5">
-          <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-foreground shadow-sm">
-            <CreditCard className="h-[18px] w-[18px] text-background" strokeWidth={2.25} />
+          <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-primary text-primary-foreground shadow-sm">
+            <CreditCard className="h-[18px] w-[18px]" strokeWidth={2.25} />
             <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-background bg-[#BE913B]" />
           </div>
           <div className="flex min-w-0 flex-col leading-tight">
@@ -69,56 +33,84 @@ export default function Header({
           </div>
         </div>
 
-        {/* ── Toolbar (Desktop) ── */}
+        {/* Desktop Template Switcher (Fuji SegmentedControl) */}
         <div className="hidden items-center gap-2.5 sm:flex">
           <span className="hidden text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground lg:inline">
             Template
           </span>
-          <Group>
-            {[
-              { id: 'gesit', label: 'The Gesit Companies', short: 'Gesit' },
-              { id: 'gnr', label: 'Gesit Natural Resources', short: 'GNR' },
-            ].map(({ id, label, short }) => (
-              <Segment
-                key={id}
-                active={companyTemplate === id}
-                onClick={() => setCompanyTemplate(id)}
-              >
-                <Building2 className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-                <span className="hidden xl:inline">{label}</span>
-                <span className="xl:hidden">{short}</span>
-              </Segment>
-            ))}
-          </Group>
+          <SegmentedControl
+            value={companyTemplate}
+            onValueChange={(val) => setCompanyTemplate(val)}
+            options={[
+              {
+                value: 'gesit',
+                label: (
+                  <span className="inline-flex items-center gap-1.5 text-xs">
+                    <Building2 className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                    <span className="hidden xl:inline">The Gesit Companies</span>
+                    <span className="xl:hidden">Gesit</span>
+                  </span>
+                ),
+              },
+              {
+                value: 'gnr',
+                label: (
+                  <span className="inline-flex items-center gap-1.5 text-xs">
+                    <Building2 className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                    <span className="hidden xl:inline">Gesit Natural Resources</span>
+                    <span className="xl:hidden">GNR</span>
+                  </span>
+                ),
+              },
+            ]}
+          />
         </div>
 
-        {/* ── Utilities ── */}
+        {/* Utilities */}
         <div className="flex shrink-0 items-center gap-1.5">
-          {/* Mobile: compact template selector */}
-          <button
-            type="button"
+          {/* Mobile compact template toggle */}
+          <Button
+            size="sm"
+            appearance="bordered"
             onClick={() => setCompanyTemplate(isGesit ? 'gnr' : 'gesit')}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border/70 bg-muted/50 px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted sm:hidden"
+            className="sm:hidden"
+            startIcon={<Building2 className="h-3.5 w-3.5" />}
+            endIcon={<ChevronDown className="h-3 w-3" />}
           >
-            <Building2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" strokeWidth={2} />
-            <span>{isGesit ? 'Gesit' : 'GNR'}</span>
-            <ChevronDown className="h-3 w-3 text-muted-foreground" />
-          </button>
+            {isGesit ? 'Gesit' : 'GNR'}
+          </Button>
 
-          <button
-            type="button"
-            onClick={toggleTheme}
+          {/* Fuji Material Toggle (Solid / Glass) */}
+          <IconButton
+            size="sm"
+            appearance={material === 'glass' ? 'contained' : 'ghost'}
+            tone={material === 'glass' ? 'water' : 'default'}
+            aria-label={material === 'glass' ? 'Ganti ke tampilan solid' : 'Ganti ke tampilan glass'}
+            title={material === 'glass' ? 'Material: Glass (klik untuk Solid)' : 'Material: Solid (klik untuk Glass)'}
+            onClick={() => setMaterial(material === 'glass' ? 'solid' : 'glass')}
+          >
+            {material === 'glass' ? (
+              <Sparkles className="h-4 w-4" strokeWidth={2} />
+            ) : (
+              <Layers className="h-4 w-4" strokeWidth={2} />
+            )}
+          </IconButton>
+
+          {/* Fuji Theme Toggle (Light / Dark) */}
+          <IconButton
+            size="sm"
+            appearance="ghost"
+            aria-label={theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
             title={theme === 'dark' ? 'Mode terang' : 'Mode gelap'}
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-transparent text-muted-foreground transition-colors duration-150 hover:border-border/70 hover:bg-muted/50 hover:text-foreground"
+            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
           >
             {theme === 'dark' ? (
               <Sun className="h-4 w-4" strokeWidth={2} />
             ) : (
               <Moon className="h-4 w-4" strokeWidth={2} />
             )}
-          </button>
+          </IconButton>
         </div>
-
       </div>
     </header>
   );

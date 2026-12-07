@@ -1,11 +1,19 @@
 import React from 'react';
-import { UserCheck, AlignLeft, AlignCenter, Building2 } from 'lucide-react';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Separator } from '@/components/ui/separator';
+import { UserCheck, AlignLeft, AlignCenter } from 'lucide-react';
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardContent,
+  Input,
+  Badge,
+  Slider,
+  SegmentedControl,
+  Divider,
+} from '@fujiui/react';
 import { cn } from '@/lib/utils';
+
+const toNum = (val) => (Array.isArray(val) ? val[0] : val);
 
 export default function FormControls({
   cardData,
@@ -18,28 +26,28 @@ export default function FormControls({
   };
 
   return (
-    <Card className="border-border bg-card shadow-sm rounded-2xl">
-      <CardHeader className="pb-3">
-        <CardTitle className="text-sm font-semibold text-foreground uppercase tracking-wide flex items-center gap-2">
-          <UserCheck className="w-4 h-4 text-zinc-400" />
+    <Card padding="md">
+      <CardHeader className="mb-3">
+        <CardTitle className="text-sm uppercase tracking-wide flex items-center gap-2">
+          <UserCheck className="w-4 h-4 text-muted-foreground shrink-0" />
           <span>Data &amp; Teks Identitas Kartu</span>
         </CardTitle>
       </CardHeader>
 
       <CardContent className="space-y-4">
-        {/* Pilihan Entitas / Template Perusahaan */}
+        {/* Company Template Selector */}
         <div className="space-y-2">
           <label className="text-xs font-medium text-foreground/90 block">
             Template Perusahaan
           </label>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
               className={cn(
-                'flex flex-col text-left p-3 rounded-xl border transition-all text-xs',
+                'flex flex-col text-left p-3 rounded-xl border transition-all text-xs cursor-pointer',
                 companyTemplate === 'gesit'
-                  ? 'border-white/25 bg-secondary text-foreground shadow-sm'
-                  : 'border-border bg-secondary/30 text-muted-foreground hover:text-foreground hover:bg-secondary/60'
+                  ? 'border-2 border-primary bg-accent text-foreground shadow-sm'
+                  : 'border border-border bg-secondary text-muted-foreground hover:text-foreground hover:bg-accent'
               )}
               onClick={() => onCompanyTemplateChange('gesit')}
             >
@@ -54,10 +62,10 @@ export default function FormControls({
             <button
               type="button"
               className={cn(
-                'flex flex-col text-left p-3 rounded-xl border transition-all text-xs',
+                'flex flex-col text-left p-3 rounded-xl border transition-all text-xs cursor-pointer',
                 companyTemplate === 'gnr'
-                  ? 'border-white/25 bg-secondary text-foreground shadow-sm'
-                  : 'border-border bg-secondary/30 text-muted-foreground hover:text-foreground hover:bg-secondary/60'
+                  ? 'border-2 border-primary bg-accent text-foreground shadow-sm'
+                  : 'border border-border bg-secondary text-muted-foreground hover:text-foreground hover:bg-accent'
               )}
               onClick={() => onCompanyTemplateChange('gnr')}
             >
@@ -71,19 +79,21 @@ export default function FormControls({
           </div>
         </div>
 
-        <Separator className="bg-border/60" />
+        <Divider />
 
-        {/* Nama Lengkap */}
+        {/* Full Name */}
         <div className="space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <label className="text-xs font-medium text-foreground/90">
-              Nama Lengkap <span className="font-normal text-muted-foreground">(Font Arial Bold)</span>
+              Nama Lengkap <span className="font-normal text-muted-foreground">(Arial Bold)</span>
             </label>
             <div className="flex items-center gap-2">
-              <Badge variant="outline" className="font-mono text-[10px] px-1.5 py-0 h-4 border-border text-muted-foreground rounded-md">
+              <Badge appearance="bordered" shape="square" className="font-mono text-[10px] px-1.5 py-0">
                 {(cardData.name || '').length}/21
               </Badge>
-              <span className="text-xs font-mono font-medium text-muted-foreground">{cardData.nameFontSize}px</span>
+              <span className="text-xs font-mono font-medium text-muted-foreground">
+                {cardData.nameFontSize}px
+              </span>
               <input
                 type="color"
                 value={cardData.nameColor || '#000000'}
@@ -95,30 +105,36 @@ export default function FormControls({
           </div>
           <Input
             type="text"
+            size="md"
             value={cardData.name}
             maxLength={21}
             onChange={(e) => handleChange('name', e.target.value.toUpperCase())}
             placeholder="NAMA LENGKAP"
-            className="font-bold tracking-wide rounded-xl bg-secondary/40 border-border"
+            className="font-bold tracking-wide"
           />
-          <input
-            type="range"
-            min="12"
-            max="34"
+          <Slider
+            size="sm"
+            min={12}
+            max={34}
             value={cardData.nameFontSize}
-            onChange={(e) => handleChange('nameFontSize', Number(e.target.value))}
-            className="w-full accent-white cursor-pointer h-1.5 bg-secondary rounded-lg appearance-none"
+            onValueChange={(val) => handleChange('nameFontSize', toNum(val))}
+            aria-label="Ukuran font nama"
           />
         </div>
 
-        {/* Jabatan / Divisi */}
+        {/* Department / Title */}
         <div className="space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <label className="text-xs font-medium text-foreground/90">
-              Jabatan / Divisi <span className="font-normal text-muted-foreground">(Font Arial Bold)</span>
+              Jabatan / Divisi <span className="font-normal text-muted-foreground">(Arial Bold)</span>
             </label>
             <div className="flex items-center gap-2">
-              <span className="text-xs font-mono font-medium text-muted-foreground">{cardData.deptFontSize}px</span>
+              <Badge appearance="bordered" shape="square" className="font-mono text-[10px] px-1.5 py-0">
+                {(cardData.department || '').length}/40
+              </Badge>
+              <span className="text-xs font-mono font-medium text-muted-foreground">
+                {cardData.deptFontSize}px
+              </span>
               <input
                 type="color"
                 value={cardData.deptColor || '#BE913B'}
@@ -130,56 +146,53 @@ export default function FormControls({
           </div>
           <Input
             type="text"
+            size="md"
             value={cardData.department}
+            maxLength={40}
             onChange={(e) => handleChange('department', e.target.value.toUpperCase())}
             placeholder="DIVISI"
-            className="font-semibold rounded-xl bg-secondary/40 border-border"
+            className="font-semibold"
           />
-          <input
-            type="range"
-            min="10"
-            max="26"
+          <Slider
+            size="sm"
+            min={10}
+            max={26}
             value={cardData.deptFontSize}
-            onChange={(e) => handleChange('deptFontSize', Number(e.target.value))}
-            className="w-full accent-white cursor-pointer h-1.5 bg-secondary rounded-lg appearance-none"
+            onValueChange={(val) => handleChange('deptFontSize', toNum(val))}
+            aria-label="Ukuran font jabatan atau divisi"
           />
         </div>
 
-        <Separator className="bg-border/60" />
+        <Divider />
 
-        {/* Perataan Teks (Alignment) */}
+        {/* Text Alignment */}
         <div className="space-y-2">
-          <label className="text-xs font-medium text-foreground/90">Perataan Teks</label>
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              type="button"
-              variant={cardData.textAlign === 'left' ? 'default' : 'outline'}
-              size="sm"
-              className={cn(
-                'justify-center text-xs gap-2 rounded-xl transition-all',
-                cardData.textAlign === 'left'
-                  ? 'bg-white text-zinc-950 dark:bg-white dark:text-zinc-950 font-semibold shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              )}
-              onClick={() => handleChange('textAlign', 'left')}
-            >
-              <AlignLeft className="w-3.5 h-3.5" /> Rata Kiri
-            </Button>
-            <Button
-              type="button"
-              variant={cardData.textAlign === 'center' ? 'default' : 'outline'}
-              size="sm"
-              className={cn(
-                'justify-center text-xs gap-2 rounded-xl transition-all',
-                cardData.textAlign === 'center'
-                  ? 'bg-white text-zinc-950 dark:bg-white dark:text-zinc-950 font-semibold shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              )}
-              onClick={() => handleChange('textAlign', 'center')}
-            >
-              <AlignCenter className="w-3.5 h-3.5" /> Rata Tengah
-            </Button>
-          </div>
+          <label className="text-xs font-medium text-foreground/90 block">Perataan Teks</label>
+          <SegmentedControl
+            value={cardData.textAlign || 'left'}
+            onValueChange={(val) => handleChange('textAlign', val)}
+            className="w-full grid grid-cols-2"
+            options={[
+              {
+                value: 'left',
+                label: (
+                  <span className="inline-flex items-center gap-1.5 text-xs">
+                    <AlignLeft className="w-3.5 h-3.5" />
+                    <span>Rata Kiri</span>
+                  </span>
+                ),
+              },
+              {
+                value: 'center',
+                label: (
+                  <span className="inline-flex items-center gap-1.5 text-xs">
+                    <AlignCenter className="w-3.5 h-3.5" />
+                    <span>Rata Tengah</span>
+                  </span>
+                ),
+              },
+            ]}
+          />
         </div>
       </CardContent>
     </Card>

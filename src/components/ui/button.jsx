@@ -8,7 +8,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          'bg-white text-zinc-950 hover:bg-zinc-200 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 font-semibold shadow-sm',
+          'bg-primary text-primary-foreground hover:bg-primary/90 font-semibold shadow-sm',
         destructive:
           'bg-destructive text-destructive-foreground hover:bg-destructive/90 shadow-sm font-medium',
         outline:
@@ -18,11 +18,11 @@ const buttonVariants = cva(
         ghost: 'hover:bg-secondary text-muted-foreground hover:text-foreground font-medium',
         link: 'text-foreground underline-offset-4 hover:underline',
         amber:
-          'bg-white text-zinc-950 hover:bg-zinc-200 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 font-semibold shadow-sm',
+          'bg-primary text-primary-foreground hover:bg-primary/90 font-semibold shadow-sm',
         emerald:
-          'bg-white text-zinc-950 hover:bg-zinc-200 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 font-semibold shadow-sm',
+          'bg-primary text-primary-foreground hover:bg-primary/90 font-semibold shadow-sm',
         cyan:
-          'bg-white text-zinc-950 hover:bg-zinc-200 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 font-semibold shadow-sm',
+          'bg-primary text-primary-foreground hover:bg-primary/90 font-semibold shadow-sm',
       },
       size: {
         default: 'h-9 px-4 py-2 text-xs md:text-sm',

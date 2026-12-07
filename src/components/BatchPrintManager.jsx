@@ -1,19 +1,24 @@
 import React, { useState } from 'react';
 import {
-  Layers,
   PlusCircle,
   Printer,
   Trash2,
   Copy,
   CheckCircle2,
-  AlertCircle,
   FileSpreadsheet,
-  Loader2,
+  X,
 } from 'lucide-react';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Separator } from '@/components/ui/separator';
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardContent,
+  Button,
+  IconButton,
+  Badge,
+  Divider,
+  useToast,
+} from '@fujiui/react';
 import { cn } from '@/lib/utils';
 import {
   captureElementToCanvas,
@@ -21,11 +26,22 @@ import {
   exportA4BatchTenCardsPdf,
 } from '../utils/exportPdf';
 
+function createCardId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
 export default function BatchPrintManager({
   frontRef,
   backRef,
   cardData,
   photoConfig,
+  originalPhotoSrc,
+  companyTemplate = 'gesit',
+  editingCardId = null,
+  onCancelEdit,
   onResetForNextCard,
   onEditCard,
   customBgUrl,
@@ -34,30 +50,32 @@ export default function BatchPrintManager({
 }) {
   const [isCapturing, setIsCapturing] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
-  const [toastMessage, setToastMessage] = useState(null);
+  const toast = useToast();
 
-  const showToast = (msg) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
-  };
+  const editingIndex = editingCardId
+    ? batchList.findIndex((item) => item.id === editingCardId)
+    : -1;
+  const isEditingExisting = editingIndex !== -1;
 
-  // 1. Simpan Kartu Saat Ini ke Slot Antrean & Reset untuk Buat Kartu Berikutnya
+  // 1. Save Current Card to Queue (or update in-place when editing) & Reset Form
   const handleSaveAndNext = async () => {
     if (!frontRef.current) return;
-    if (batchList.length >= 10) {
-      alert('Antrean lembar A4 sudah penuh (10/10 kartu). Silakan cetak lembar A4 atau hapus slot yang tidak diperlukan.');
+    if (!isEditingExisting && batchList.length >= 10) {
+      toast.add({
+        title: 'Antrean penuh (10/10)',
+        description: 'Cetak lembar A4 atau hapus slot yang tidak diperlukan.',
+        data: { variant: 'warning' },
+      });
       return;
     }
 
     setIsCapturing(true);
     try {
-      // Tangkap gambar tampak depan saat ini
       const fCanvas = await captureElementToCanvas(frontRef.current, 3.5);
       if (!fCanvas) throw new Error('Gagal merender kanvas tampak depan');
       const rFrontCanvas = rotateCanvas90Deg(fCanvas);
       const frontImgData = rFrontCanvas.toDataURL('image/png', 1.0);
 
-      // Tangkap gambar tampak belakang
       let backImgData = null;
       if (backRef.current) {
         try {
@@ -71,37 +89,61 @@ export default function BatchPrintManager({
         }
       }
 
-      const newCardItem = {
-        id: Date.now() + Math.random().toString(36).substr(2, 5),
+      const cardSnapshot = {
+        id: isEditingExisting ? editingCardId : createCardId(),
         name: cardData.name || 'NAMA LENGKAP',
         department: cardData.department || 'DIVISI',
         frontImage: frontImgData,
         backImage: backImgData,
         cardData: { ...cardData },
         photoConfig: { ...photoConfig },
+        originalPhotoSrc: originalPhotoSrc || photoConfig.src,
+        companyTemplate,
         customBgUrl: customBgUrl || null,
         createdAt: new Date().toLocaleTimeString('id-ID'),
       };
 
-      setBatchList((prev) => [...prev, newCardItem]);
-      showToast(`Kartu "${newCardItem.name}" tersimpan ke Slot #${batchList.length + 1}!`);
+      if (isEditingExisting) {
+        setBatchList((prev) =>
+          prev.map((item) => (item.id === editingCardId ? cardSnapshot : item))
+        );
+        toast.add({
+          title: `Slot #${editingIndex + 1} diperbarui`,
+          description: `Kartu "${cardSnapshot.name}" berhasil diperbarui.`,
+          data: { variant: 'success' },
+        });
+      } else {
+        setBatchList((prev) => [...prev, cardSnapshot]);
+        toast.add({
+          title: `Tersimpan ke Slot #${batchList.length + 1}`,
+          description: `Kartu "${cardSnapshot.name}" ditambahkan ke antrean cetak.`,
+          data: { variant: 'success' },
+        });
+      }
 
-      // Reset form untuk membuat kartu berikutnya jika fungsi tersedia
       if (typeof onResetForNextCard === 'function') {
         onResetForNextCard();
       }
     } catch (err) {
       console.error('Gagal menyimpan kartu ke antrean:', err);
-      alert(`Terjadi kesalahan saat menyimpan kartu: ${err.message || 'Periksa foto atau koneksi kanvas.'}`);
+      toast.add({
+        title: 'Gagal menyimpan kartu',
+        description: err.message || 'Periksa foto atau koneksi kanvas.',
+        data: { variant: 'danger' },
+      });
     } finally {
       setIsCapturing(false);
     }
   };
 
-  // 2. Duplikasi Kartu untuk Memenuhi 10 Slot
+  // 2. Duplicate Existing Cards to Fill Remaining 10 Slots
   const handleFillRemainingSlots = () => {
     if (batchList.length === 0) {
-      alert('Belum ada kartu di antrean. Simpan minimal 1 kartu terlebih dahulu.');
+      toast.add({
+        title: 'Antrean masih kosong',
+        description: 'Simpan minimal 1 kartu terlebih dahulu.',
+        data: { variant: 'warning' },
+      });
       return;
     }
     const needed = 10 - batchList.length;
@@ -112,28 +154,39 @@ export default function BatchPrintManager({
       const sourceItem = batchList[i % batchList.length];
       fillItems.push({
         ...sourceItem,
-        id: Date.now() + Math.random().toString(36).substr(2, 5),
+        id: createCardId(),
       });
     }
 
     setBatchList((prev) => [...prev, ...fillItems]);
-    showToast(`Berhasil memenuhi 10 slot kartu untuk lembar cetak A4!`);
+    toast.add({
+      title: '10 slot terisi penuh',
+      description: 'Lembar cetak A4 siap diekspor ke PDF.',
+      data: { variant: 'success' },
+    });
   };
 
-  // 3. Hapus 1 Kartu dari Slot
+  // 3. Remove 1 Card from Slot
   const handleRemoveCard = (id) => {
     setBatchList((prev) => prev.filter((item) => item.id !== id));
-  };
-
-  // 4. Reset Semua Antrean
-  const handleClearAll = () => {
-    if (window.confirm('Yakin ingin mengosongkan seluruh antrean cetak 10 kartu?')) {
-      setBatchList([]);
+    if (id === editingCardId) {
+      onCancelEdit?.();
     }
   };
 
-  // 5. Ekspor PDF Lembar A4 (10 Kartu per Lembar)
+  // 4. Clear All Queue
+  const handleClearAll = () => {
+    if (window.confirm('Yakin ingin mengosongkan seluruh antrean cetak 10 kartu?')) {
+      setBatchList([]);
+      if (editingCardId) {
+        onCancelEdit?.();
+      }
+    }
+  };
+
+  // 5. Export A4 Batch PDF (10 Cards per Sheet)
   const handleExportA4Batch = async () => {
+    if (batchList.length === 0 && !frontRef.current) return;
     setIsExportingPdf(true);
     try {
       await exportA4BatchTenCardsPdf({
@@ -143,46 +196,50 @@ export default function BatchPrintManager({
         includeBackPage: true,
         filename: `LEMBAR_CETAK_A4_10_ID_CARD_${Date.now()}.pdf`,
       });
-      showToast('PDF Lembar A4 (10 Kartu) berhasil diunduh!');
+      toast.add({
+        title: 'PDF Lembar A4 siap',
+        description: 'File PDF lembar cetak A4 (10 kartu) berhasil diunduh.',
+        data: { variant: 'success' },
+      });
     } catch (err) {
       console.error('Gagal export PDF A4 10 kartu:', err);
-      alert('Gagal mengekspor PDF lembar A4.');
+      toast.add({
+        title: 'Gagal mengekspor PDF A4',
+        description: 'Terjadi kesalahan saat merender lembar cetak.',
+        data: { variant: 'danger' },
+      });
     } finally {
       setIsExportingPdf(false);
     }
   };
 
   return (
-    <Card className="border-border bg-card shadow-sm rounded-2xl relative">
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="absolute top-4 left-4 right-4 z-10 flex items-center gap-2 px-4 py-2.5 rounded-xl bg-secondary border border-border text-foreground text-xs font-semibold backdrop-blur-sm shadow-md">
-          <CheckCircle2 className="w-4 h-4 text-zinc-200 flex-shrink-0" />
-          <span>{toastMessage}</span>
-        </div>
-      )}
-
-      <CardHeader className="pb-3">
+    <Card padding="md">
+      <CardHeader className="mb-3">
         <div className="flex items-center justify-between flex-wrap gap-2">
-          <CardTitle className="text-sm font-semibold text-foreground uppercase tracking-wide flex items-center gap-2">
-            <FileSpreadsheet className="w-4 h-4 text-zinc-400 shrink-0" />
+          <CardTitle className="text-sm uppercase tracking-wide flex items-center gap-2">
+            <FileSpreadsheet className="w-4 h-4 text-muted-foreground shrink-0" />
             <span>Antrean Cetak A4 (10 Kartu)</span>
           </CardTitle>
 
           <div className="flex items-center gap-2 shrink-0">
-            <Badge variant="outline" className="font-mono text-xs px-2 py-1 rounded-full border-border text-muted-foreground">
+            <Badge
+              tone={batchList.length === 10 ? 'forest' : 'default'}
+              appearance="soft"
+              className="font-mono text-xs"
+            >
               {batchList.length}/10 Terisi
             </Badge>
             {batchList.length > 0 && (
               <Button
-                type="button"
-                variant="ghost"
                 size="sm"
+                appearance="ghost"
+                tone="fire"
                 onClick={handleClearAll}
-                className="h-7 text-xs gap-1.5 text-destructive hover:text-destructive hover:bg-destructive/10 rounded-lg"
                 title="Kosongkan Antrean"
+                startIcon={<Trash2 className="w-3.5 h-3.5" />}
               >
-                <Trash2 className="w-3.5 h-3.5" /> Reset
+                Reset
               </Button>
             )}
           </div>
@@ -197,46 +254,53 @@ export default function BatchPrintManager({
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
           {Array.from({ length: 10 }).map((_, idx) => {
             const card = batchList[idx];
+            const isBeingEdited = Boolean(card && card.id === editingCardId);
             return (
               <div
-                key={idx}
+                key={card ? card.id : `empty-${idx}`}
                 className={cn(
                   'rounded-xl p-2 min-h-[72px] flex flex-col justify-center relative transition-all',
-                  card
-                    ? 'border border-border bg-secondary/50 shadow-sm'
-                    : 'border border-dashed border-border/70 bg-secondary/20 text-center'
+                  isBeingEdited
+                    ? 'border-2 border-amber-500 bg-amber-500/10 shadow-sm'
+                    : card
+                    ? 'border border-border bg-secondary shadow-sm'
+                    : 'border border-dashed border-border bg-secondary text-center'
                 )}
               >
                 {card ? (
-                  <div className="flex items-center gap-2 relative">
-                    <div className="absolute -top-1 -left-1 bg-white text-zinc-950 text-[9px] font-bold px-1.5 py-0.5 rounded-md z-10 shadow-sm">
+                  <div className="flex items-center gap-1.5 relative">
+                    <div className="absolute -top-1 -left-1 bg-primary text-primary-foreground text-[9px] font-bold px-1.5 py-0.5 rounded-md z-10 shadow-sm">
                       #{idx + 1}
                     </div>
                     <img
                       src={card.frontImage}
                       alt={card.name}
-                      className="w-11 h-7 object-cover rounded border border-border/60 bg-white flex-shrink-0"
+                      className="w-11 h-7 object-cover rounded border border-border bg-white flex-shrink-0"
                     />
                     <div className="flex-1 min-w-0">
                       <div className="text-[11px] font-bold text-foreground truncate">{card.name}</div>
                       <div className="text-[10px] text-muted-foreground font-medium truncate">{card.department}</div>
                     </div>
-                    <button
-                      type="button"
+                    <IconButton
+                      size="sm"
+                      appearance="ghost"
+                      tone="fire"
+                      aria-label={`Hapus kartu ${card.name}`}
                       onClick={() => handleRemoveCard(card.id)}
-                      className="flex-shrink-0 p-1 rounded-md bg-destructive/15 text-destructive border border-destructive/30 hover:bg-destructive hover:text-white transition-colors"
                       title="Hapus kartu ini dari slot"
+                      className="shrink-0"
                     >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </IconButton>
+                    <Button
+                      size="sm"
+                      appearance="bordered"
                       onClick={() => onEditCard?.(card)}
-                      className="flex-shrink-0 p-1 rounded-md border border-border text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
                       title="Edit kartu ini"
+                      className="px-2 h-7 text-[10px] shrink-0"
                     >
-                      <span className="text-[10px] font-bold">Edit</span>
-                    </button>
+                      Edit
+                    </Button>
                   </div>
                 ) : (
                   <div className="flex flex-col items-center gap-1">
@@ -249,70 +313,75 @@ export default function BatchPrintManager({
           })}
         </div>
 
-        <Separator className="bg-border/60" />
+        <Divider />
 
         {/* Action Buttons Toolbar */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-2.5">
-          {/* Tombol Save & Next */}
           <Button
-            type="button"
-            variant="default"
+            size="md"
+            appearance="contained"
+            tone={isEditingExisting ? 'sun' : 'default'}
+            loading={isCapturing}
+            disabled={!isEditingExisting && batchList.length >= 10}
             onClick={handleSaveAndNext}
-            disabled={isCapturing || batchList.length >= 10}
-            className="flex-1 min-w-0 sm:min-w-[200px] gap-2 text-sm h-10 rounded-xl"
-            title="Simpan kartu saat ini ke antrean dan kosongkan form untuk membuat ID card berikutnya"
-          >
-            {isCapturing ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                <span>Menyimpan...</span>
-              </>
-            ) : (
-              <>
+            className="flex-1 min-w-0 sm:min-w-[200px]"
+            startIcon={
+              isEditingExisting ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              ) : (
                 <PlusCircle className="w-4 h-4 shrink-0" />
-                <span>Simpan &amp; Buat ID Lain</span>
-              </>
-            )}
+              )
+            }
+            title={
+              isEditingExisting
+                ? `Simpan perubahan ke Slot #${editingIndex + 1}`
+                : 'Simpan kartu saat ini ke antrean dan kosongkan form untuk membuat ID card berikutnya'
+            }
+          >
+            {isCapturing
+              ? 'Menyimpan...'
+              : isEditingExisting
+              ? `Simpan Perubahan Slot #${editingIndex + 1}`
+              : 'Simpan & Buat ID Lain'}
           </Button>
 
-          {/* Tombol Duplikasi jika slot belum penuh */}
-          {batchList.length > 0 && batchList.length < 10 && (
+          {isEditingExisting && onCancelEdit && (
             <Button
-              type="button"
-              variant="outline"
-              onClick={handleFillRemainingSlots}
-              className="gap-2 text-xs h-10 border-border hover:bg-secondary rounded-xl"
-              title="Otomatis gandakan kartu yang ada untuk memenuhi seluruh 10 slot lembar A4"
+              size="md"
+              appearance="bordered"
+              onClick={onCancelEdit}
+              disabled={isCapturing}
+              startIcon={<X className="w-4 h-4 shrink-0" />}
             >
-              <Copy className="w-4 h-4 text-muted-foreground shrink-0" />
-              <span>Penuhi 10 Slot ({10 - batchList.length} lagi)</span>
+              Batal Edit
             </Button>
           )}
 
-          {/* Tombol Ekspor PDF Lembar A4 (10 Kartu) */}
+          {batchList.length > 0 && batchList.length < 10 && (
+            <Button
+              size="md"
+              appearance="bordered"
+              onClick={handleFillRemainingSlots}
+              startIcon={<Copy className="w-4 h-4 shrink-0" />}
+              title="Otomatis gandakan kartu yang ada untuk memenuhi seluruh 10 slot lembar A4"
+            >
+              Penuhi 10 Slot ({10 - batchList.length} lagi)
+            </Button>
+          )}
+
           <Button
-            type="button"
-            variant="outline"
+            size="md"
+            appearance="bordered"
+            tone="forest"
+            loading={isExportingPdf}
             onClick={handleExportA4Batch}
-            disabled={isExportingPdf || (batchList.length === 0 && !frontRef.current)}
-            className="gap-2 text-xs h-10 rounded-xl border-border hover:bg-secondary text-foreground font-semibold"
-            title="Cetak/Export PDF Lembar A4 berisi 10 ID card lengkap dengan garis potong (Crop Marks)"
+            startIcon={<Printer className="w-4 h-4 shrink-0" />}
+            title="Cetak/Export PDF Lembar A4 berisi hingga 10 ID card lengkap dengan garis potong (Crop Marks)"
           >
-            {isExportingPdf ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                <span>Menyiapkan A4...</span>
-              </>
-            ) : (
-              <>
-                <Printer className="w-4 h-4 shrink-0" />
-                <span>Cetak Lembar A4 (10 Kartu)</span>
-              </>
-            )}
+            {isExportingPdf ? 'Menyiapkan A4...' : 'Cetak Lembar A4 (10 Kartu)'}
           </Button>
         </div>
       </CardContent>
     </Card>
   );
 }
-

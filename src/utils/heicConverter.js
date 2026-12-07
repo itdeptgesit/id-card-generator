@@ -1,15 +1,29 @@
-// Multi-tier HEIC/HEIF Decoder Fallback System
-import libheifModule from 'libheif-js/wasm-bundle';
+// Multi-tier HEIC/HEIF Decoder Fallback System (lazy-loaded to keep main bundle small)
+let libheifPromise = null;
 
-function getLibheif() {
-  const candidate = libheifModule || window.libheif || window.libheifBundle;
+async function getLibheif() {
+  if (!libheifPromise) {
+    libheifPromise = import('libheif-js/wasm-bundle').catch((err) => {
+      libheifPromise = null;
+      throw err;
+    });
+  }
+
+  let mod = null;
+  try {
+    mod = await libheifPromise;
+  } catch {
+    mod = null;
+  }
+
+  const candidate = mod?.default || mod || window.libheif || window.libheifBundle;
   if (candidate && candidate.HeifDecoder) return candidate;
   if (candidate && candidate.default && candidate.default.HeifDecoder) return candidate.default;
   return null;
 }
 
 async function decodeWithLibheif(file) {
-  const libheif = getLibheif();
+  const libheif = await getLibheif();
   if (!libheif) throw new Error('libheif not available');
 
   const arrayBuffer = await file.arrayBuffer();
@@ -86,7 +100,7 @@ function decodeNativeCanvas(file) {
 }
 
 export async function convertHeicToBlob(file) {
-  // 1. libheif-js (bundled / window global) — primary
+  // 1. libheif-js (lazy-loaded wasm bundle) — primary
   try {
     return await decodeWithLibheif(file);
   } catch (e) {

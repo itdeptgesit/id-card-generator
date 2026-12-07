@@ -1,7 +1,6 @@
 import React, { useRef, useState, useCallback, useEffect } from 'react';
 import { Eye, Move, FlipHorizontal, Grid3X3 } from 'lucide-react';
-import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
+import { Card, Badge, SegmentedControl, IconButton } from '@fujiui/react';
 import { cn } from '@/lib/utils';
 
 export default function CardPreview({
@@ -19,16 +18,49 @@ export default function CardPreview({
 }) {
   const isDraggingRef = useRef(false);
   const dragStartRef = useRef({ x: 0, y: 0, initPosX: 0, initPosY: 0 });
+  const stageOuterRef = useRef(null);
+  const stageScaleRef = useRef(1);
+  const [stageScale, setStageScale] = useState(1);
   const [isPointerDown, setIsPointerDown] = useState(false);
+
+  // Measure available preview width (and viewport height on desktop sticky) so the card never clips
+  useEffect(() => {
+    const outer = stageOuterRef.current;
+    if (!outer) return;
+
+    const updateScale = () => {
+      const availWidth = outer.clientWidth;
+      if (!availWidth) return;
+      const widthScale = availWidth < 340 ? availWidth / 340 : 1;
+      const isDesktopSticky = window.innerWidth >= 1024;
+      const availHeight = isDesktopSticky ? Math.max(320, window.innerHeight - 230) : Infinity;
+      const heightScale = availHeight < 538.5 ? availHeight / 538.5 : 1;
+      const nextScale = Math.max(0.5, Math.min(1, widthScale, heightScale));
+      stageScaleRef.current = nextScale;
+      setStageScale(nextScale);
+    };
+
+    updateScale();
+    let observer = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(updateScale);
+      observer.observe(outer);
+    }
+    window.addEventListener('resize', updateScale);
+    return () => {
+      if (observer) observer.disconnect();
+      window.removeEventListener('resize', updateScale);
+    };
+  }, []);
 
   // Pointer drag handler (works on mouse & touch)
   const handlePointerDown = useCallback((e) => {
     if (activeSide !== 'front' || !photoConfig.src) return;
-    
+
     e.preventDefault();
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
-    } catch (err) {
+    } catch {
       // Ignored
     }
 
@@ -46,8 +78,9 @@ export default function CardPreview({
     if (!isDraggingRef.current) return;
     e.preventDefault();
 
-    const dx = e.clientX - dragStartRef.current.x;
-    const dy = e.clientY - dragStartRef.current.y;
+    const scale = stageScaleRef.current || 1;
+    const dx = (e.clientX - dragStartRef.current.x) / scale;
+    const dy = (e.clientY - dragStartRef.current.y) / scale;
 
     onPhotoChange({
       posX: Math.round(dragStartRef.current.initPosX + dx),
@@ -61,7 +94,7 @@ export default function CardPreview({
       setIsPointerDown(false);
       try {
         e.currentTarget.releasePointerCapture(e.pointerId);
-      } catch (err) {
+      } catch {
         // Ignored
       }
     }
@@ -78,7 +111,7 @@ export default function CardPreview({
     if (!cardEl) return;
 
     const handleWheelNonPassive = (e) => {
-      if (activeSide !== 'front') return;
+      if (activeSide !== 'front' || !photoConfigRef.current.src) return;
       e.preventDefault();
       e.stopPropagation();
       const delta = e.deltaY > 0 ? -5 : 5;
@@ -108,220 +141,215 @@ export default function CardPreview({
   };
 
   return (
-    <Card className="p-3 sm:p-4 border-border bg-card shadow-sm rounded-2xl flex flex-col items-center w-full max-w-[420px]">
+    <Card padding="sm" className="p-3 sm:p-3.5 flex flex-col items-center w-full max-w-[420px] print-only-card-container">
       {/* Header Info */}
-      <div className="w-full flex items-center justify-between pb-3 border-b border-border mb-3 sm:mb-4">
+      <div className="w-full flex items-center justify-between pb-2.5 border-b border-border mb-2.5 no-print">
         <div className="flex items-center gap-2">
-          <Eye className="w-4 h-4 text-zinc-400 shrink-0" />
+          <Eye className="w-4 h-4 text-muted-foreground shrink-0" />
           <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Preview ({activeSide === 'front' ? 'Depan' : 'Belakang'})
           </span>
         </div>
-        <Badge variant="outline" className="font-mono text-[10px] text-muted-foreground border-border rounded-md">
+        <Badge appearance="bordered" shape="square" className="font-mono text-[10px]">
           CR80 (54 x 85.6 mm)
         </Badge>
       </div>
 
-      {/* Frame Kartu (Aspect Ratio CR80 ~ 340px x 538.5px) */}
-      <div className="card-stage-outer w-full flex justify-center">
-        <div className="card-stage-wrapper relative w-[340px] h-[538.5px] mx-auto overflow-hidden">
-        {/* ================= TAMPAK DEPAN ================= */}
+      {/* Card Frame (CR80 Aspect Ratio: 340px x 538.5px) */}
+      <div
+        ref={stageOuterRef}
+        className="card-stage-outer w-full flex justify-center"
+        style={{ height: `${Math.round(538.5 * stageScale)}px` }}
+      >
         <div
-          ref={cardRef}
-          id="idCardCanvasFront"
-          className={cn(
-            "id-card-frame absolute inset-0 transition-opacity duration-200",
-            activeSide === 'front' ? "opacity-100 z-10 pointer-events-auto" : "opacity-0 z-0 pointer-events-none"
-          )}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-          style={{ touchAction: 'none' }}
+          className="card-stage-wrapper relative w-[340px] h-[538.5px] mx-auto overflow-hidden"
+          style={stageScale < 1 ? { transform: `scale(${stageScale})` } : undefined}
         >
-          {/* Layer 1: Template Background */}
-          <img
-            src={customBgUrl || '/assets/bg_id.png'}
-            crossOrigin="anonymous"
-            className="layer-bg"
-            alt="Background Kartu"
-          />
+          {/* ================= FRONT SIDE ================= */}
+          <div
+            ref={cardRef}
+            id="idCardCanvasFront"
+            className={cn(
+              'id-card-frame absolute inset-0 transition-opacity duration-200',
+              activeSide === 'front'
+                ? 'opacity-100 z-10 pointer-events-auto'
+                : 'opacity-0 z-0 pointer-events-none print-inactive-side'
+            )}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+            style={{ touchAction: 'none' }}
+          >
+            <img
+              src={customBgUrl || '/assets/bg_id.png'}
+              crossOrigin="anonymous"
+              className="layer-bg"
+              alt="Background Kartu"
+            />
 
-          {/* Layer 2: Foto Karyawan dengan gesture drag & zoom */}
-          <div className="layer-photo-container">
-            {photoConfig.src && (
-              <img
-                src={photoConfig.src}
-                crossOrigin="anonymous"
-                className="layer-photo"
-                alt="Foto Karyawan"
-                style={transformStyle}
-                draggable={false}
-              />
+            <div className="layer-photo-container">
+              {photoConfig.src && (
+                <img
+                  src={photoConfig.src}
+                  crossOrigin="anonymous"
+                  className="layer-photo"
+                  alt="Foto Karyawan"
+                  style={transformStyle}
+                  draggable={false}
+                />
+              )}
+            </div>
+
+            <img
+              src={companyTemplate === 'gesit' ? '/assets/shape_3.png' : '/assets/shape_1.png'}
+              crossOrigin="anonymous"
+              className="layer-shape"
+              alt="Shape Overlay"
+            />
+
+            <div className="layer-text" style={{ textAlign: cardData.textAlign || 'left' }}>
+              <div
+                className="card-name-text"
+                style={{
+                  fontSize: `${cardData.nameFontSize}px`,
+                  color: cardData.nameColor || '#000000',
+                }}
+              >
+                {cardData.name || 'NAMA LENGKAP'}
+              </div>
+
+              <div
+                className="card-dept-text"
+                style={{
+                  fontSize: `${cardData.deptFontSize}px`,
+                  color: cardData.deptColor || '#BE913B',
+                }}
+              >
+                {cardData.department || 'DIVISI'}
+              </div>
+            </div>
+
+            {isGridVisible && (
+              <div className="layer-grid">
+                <div className="grid-v" title="Sumbu Tengah Simetri" />
+                <div className="grid-v-left" title="Batas Margin Kiri" />
+                <div className="grid-v-right" title="Batas Margin Kanan" />
+                <div className="grid-h-1" title="Level Mata (Eye Level)" />
+                <div className="grid-h-2" title="Garis Sumbu Tengah" />
+                <div className="grid-h-3" title="Batas Lengkungan Shape Emas" />
+              </div>
             )}
           </div>
 
-          {/* Layer 3: Shape Overlay Sesuai Template (Shape 1: GNR, Shape 3: The Gesit Companies) */}
-          <img
-            src={companyTemplate === 'gesit' ? '/assets/shape_3.png' : '/assets/shape_1.png'}
-            crossOrigin="anonymous"
-            className="layer-shape"
-            alt="Shape Overlay"
-          />
-
-          {/* Layer 4: Text Overlay (Nama & Jabatan Saja Tanpa NIK) */}
+          {/* ================= BACK SIDE (EXACT OFFICIAL DESIGN) ================= */}
           <div
-            className="layer-text"
-            style={{ textAlign: cardData.textAlign || 'left' }}
+            ref={backCardRef}
+            id="idCardCanvasBack"
+            className={cn(
+              'id-card-frame card-back-white absolute inset-0 transition-opacity duration-200',
+              activeSide === 'back'
+                ? 'opacity-100 z-10 pointer-events-auto'
+                : 'opacity-0 z-0 pointer-events-none print-inactive-side'
+            )}
           >
-            <div
-              className="card-name-text"
-              style={{
-                fontSize: `${cardData.nameFontSize}px`,
-                color: cardData.nameColor || '#000000',
-              }}
-            >
-              {cardData.name || 'NAMA LENGKAP'}
-            </div>
-
-            <div
-              className="card-dept-text"
-              style={{
-                fontSize: `${cardData.deptFontSize}px`,
-                color: cardData.deptColor || '#BE913B',
-              }}
-            >
-              {cardData.department || 'DIVISI'}
-            </div>
-          </div>
-
-          {/* Layer 5: Grid Guidelines Depan */}
-          {isGridVisible && (
-            <div className="layer-grid">
-              <div className="grid-v" title="Sumbu Tengah Simetri" />
-              <div className="grid-v-left" title="Batas Margin Kiri" />
-              <div className="grid-v-right" title="Batas Margin Kanan" />
-              <div className="grid-h-1" title="Level Mata (Eye Level)" />
-              <div className="grid-h-2" title="Garis Sumbu Tengah" />
-              <div className="grid-h-3" title="Batas Lengkungan Shape Emas" />
-            </div>
-          )}
-        </div>
-
-        {/* ================= TAMPAK BELAKANG (EXACT OFFICIAL DESIGN) ================= */}
-        <div
-          ref={backCardRef}
-          id="idCardCanvasBack"
-          className={cn(
-            "id-card-frame card-back-white absolute inset-0 transition-opacity duration-200",
-            activeSide === 'back' ? "opacity-100 z-10 pointer-events-auto" : "opacity-0 z-0 pointer-events-none"
-          )}
-        >
-          {/* Bagian Atas: Header + Statements (Mengisi ~51% Kartu) */}
-          <div className="gnr-top-half">
-            <div className="gnr-header-title">
-              {companyTemplate === 'gesit' ? 'THE GESIT COMPANIES' : 'GESIT NATURAL RESOURCES'}
-            </div>
-
-            <div className="gnr-statements-container">
-              {/* Vision Statement */}
-              <div className="gnr-statement-group">
-                <div className="gnr-stmt-heading">Vision Statement</div>
-                <p className="gnr-stmt-body">
-                  To be a Group of Companies Recognised by<br />
-                  Stakeholders as Strategic Partner of First Choice
-                </p>
+            <div className="gnr-top-half">
+              <div className="gnr-header-title">
+                {companyTemplate === 'gesit' ? 'THE GESIT COMPANIES' : 'GESIT NATURAL RESOURCES'}
               </div>
 
-              {/* Mission Statement */}
-              <div className="gnr-statement-group">
-                <div className="gnr-stmt-heading">Mission Statement</div>
-                <p className="gnr-stmt-body">
-                  Establish Resourceful Business Entities that Deliver<br />
-                  Sustainable Value to Stakeholders
-                </p>
-              </div>
+              <div className="gnr-statements-container">
+                <div className="gnr-statement-group">
+                  <div className="gnr-stmt-heading">Vision Statement</div>
+                  <p className="gnr-stmt-body">
+                    To be a Group of Companies Recognised by<br />
+                    Stakeholders as Strategic Partner of First Choice
+                  </p>
+                </div>
 
-              {/* Values */}
-              <div className="gnr-statement-group">
-                <div className="gnr-stmt-heading">Values</div>
-                <p className="gnr-stmt-body">
-                  We want to be highly regarded by stakeholders by demonstrating:
-                </p>
-                <div className="gnr-stmt-highlight">
-                  INTEGRITY, RESPECT, COMPETENCY, PASSION
+                <div className="gnr-statement-group">
+                  <div className="gnr-stmt-heading">Mission Statement</div>
+                  <p className="gnr-stmt-body">
+                    Establish Resourceful Business Entities that Deliver<br />
+                    Sustainable Value to Stakeholders
+                  </p>
+                </div>
+
+                <div className="gnr-statement-group">
+                  <div className="gnr-stmt-heading">Values</div>
+                  <p className="gnr-stmt-body">
+                    We want to be highly regarded by stakeholders by demonstrating:
+                  </p>
+                  <div className="gnr-stmt-highlight">
+                    INTEGRITY, RESPECT, COMPETENCY, PASSION
+                  </div>
                 </div>
               </div>
             </div>
+
+            <div className="gnr-divider-line" />
+
+            <div className="gnr-bottom-half">
+              <div className="gnr-perhatian-heading">PERHATIAN</div>
+
+              <div className="gnr-rules-list">
+                <div className="gnr-rule-item">
+                  <span className="gnr-num">1.</span>
+                  <span>Kartu ini berfungsi sebagai identitas diri &amp; wajib digunakan di area kerja.</span>
+                </div>
+                <div className="gnr-rule-item">
+                  <span className="gnr-num">2.</span>
+                  <span>Kartu harus digunakan &amp; dijaga dengan baik agar tetap berfungsi dengan baik.</span>
+                </div>
+                <div className="gnr-rule-item">
+                  <span className="gnr-num">3.</span>
+                  <span>Dilarang menitipkan kartu ini kepada karyawan lain.</span>
+                </div>
+                <div className="gnr-rule-item">
+                  <span className="gnr-num">4.</span>
+                  <span>Jika berhenti/pindah, kartu ini harus dikembalikan ke HR &amp; Admin Department.</span>
+                </div>
+                <div className="gnr-rule-item">
+                  <span className="gnr-num">5.</span>
+                  <span>
+                    Kartu ini adalah milik {companyTemplate === 'gesit' ? 'The Gesit Companies' : 'Gesit Natural Resources'}, jika menemukan kartu ini harap dikembalikan ke :
+                  </span>
+                </div>
+              </div>
+
+              <div className="gnr-address-block">
+                <div className="gnr-company-name">
+                  {companyTemplate === 'gesit' ? 'The Gesit Companies' : 'Gesit Natural Resources'}
+                </div>
+                <div className="gnr-address-line">
+                  {companyTemplate === 'gesit'
+                    ? 'The City Tower (TCT) Lt. 27, Jl. M.H. Thamrin No. 81, Jakarta 10310'
+                    : 'The City Tower (TCT) Lt. 26, Jl. M.H. Thamrin No. 81, Jakarta 10310'}
+                </div>
+                <div className="gnr-phone-line">
+                  {companyTemplate === 'gesit' ? '021 - 3101601' : '021 - 23599441'}
+                </div>
+              </div>
+            </div>
+
+            {isGridVisible && (
+              <div className="layer-grid">
+                <div className="grid-v" title="Sumbu Tengah Vertikal" />
+                <div className="grid-v-left" title="Batas Margin Kiri Area Teks" />
+                <div className="grid-v-right" title="Batas Margin Kanan Area Teks" />
+                <div className="grid-h-top" title="Batas Atas Header" />
+                <div className="grid-h-header-bottom" title="Batas Bawah Header" />
+                <div className="grid-h-mid" title="Garis Sumbu Pemisah Tengah" />
+                <div className="grid-h-bottom" title="Batas Bawah Alamat" />
+              </div>
+            )}
           </div>
-
-          {/* Garis Pembatas Horisontal Cokelat Menempel Penuh ke Pinggir */}
-          <div className="gnr-divider-line" />
-
-          {/* Bagian Bawah: PERHATIAN & Alamat (Mengisi ~49% Kartu) */}
-          <div className="gnr-bottom-half">
-            <div className="gnr-perhatian-heading">PERHATIAN</div>
-            
-            <div className="gnr-rules-list">
-              <div className="gnr-rule-item">
-                <span className="gnr-num">1.</span>
-                <span>Kartu ini berfungsi sebagai indentitas diri &amp; wajib digunakan di area kerja.</span>
-              </div>
-              <div className="gnr-rule-item">
-                <span className="gnr-num">2.</span>
-                <span>Kartu harus digunakan &amp; dijaga dengan baik agar tetap berfungsi dengan baik.</span>
-              </div>
-              <div className="gnr-rule-item">
-                <span className="gnr-num">3.</span>
-                <span>Dilarang menitipkan kartu ini kepada karyawan lain.</span>
-              </div>
-              <div className="gnr-rule-item">
-                <span className="gnr-num">4.</span>
-                <span>Jika berhenti/pindah, kartu ini harus dikembalikan ke HR &amp; Admin Department.</span>
-              </div>
-              <div className="gnr-rule-item">
-                <span className="gnr-num">5.</span>
-                <span>
-                  Kartu ini adalah milik {companyTemplate === 'gesit' ? 'The Gesit Companies' : 'Gesit Natural Resources'}, jika menemukan kartu ini harap dikembalikan ke :
-                </span>
-              </div>
-            </div>
-
-            {/* Blok Alamat Kantor */}
-            <div className="gnr-address-block">
-              <div className="gnr-company-name">
-                {companyTemplate === 'gesit' ? 'The Gesit Companies' : 'Gesit Natural Resources'}
-              </div>
-              <div className="gnr-address-line">
-                {companyTemplate === 'gesit'
-                  ? 'The City Tower (TCT) Lt. 27, Jl. M.H. Thamrin No. 81, Jakarta 10310'
-                  : 'The City Tower (TCT) Lt. 26, Jl. M.H. Thamrin No. 81, Jakarta 10310'}
-              </div>
-              <div className="gnr-phone-line">
-                {companyTemplate === 'gesit' ? '021 - 3101601' : '021 - 23599441'}
-              </div>
-            </div>
-          </div>
-
-          {/* Layer Grid Guidelines Belakang jika aktif */}
-          {isGridVisible && (
-            <div className="layer-grid">
-              <div className="grid-v" title="Sumbu Tengah Vertikal" />
-              <div className="grid-v-left" title="Batas Margin Kiri Area Teks" />
-              <div className="grid-v-right" title="Batas Margin Kanan Area Teks" />
-              <div className="grid-h-top" title="Batas Atas Header" />
-              <div className="grid-h-header-bottom" title="Batas Bawah Header" />
-              <div className="grid-h-mid" title="Garis Sumbu Pemisah Tengah" />
-              <div className="grid-h-bottom" title="Batas Bawah Alamat" />
-            </div>
-          )}
         </div>
       </div>
-    </div>
 
       {/* Interactive Drag & Gesture Hint */}
-      <div className="flex items-center justify-center gap-2 mt-3 sm:mt-4 px-3 py-2 rounded-xl bg-secondary/40 border border-border text-xs text-muted-foreground text-center w-full max-w-[340px]">
-        <Move className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+      <div className="flex items-center justify-center gap-2 mt-2.5 px-3 py-1.5 rounded-xl bg-secondary border border-border text-[11px] text-muted-foreground text-center w-full max-w-[340px] no-print">
+        <Move className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
         <span>
           {activeSide === 'front'
             ? 'Seret foto langsung dengan mouse / layar sentuh. Scroll roda mouse untuk zoom.'
@@ -329,52 +357,43 @@ export default function CardPreview({
         </span>
       </div>
 
-      {/* Front / Back Switcher + Grid Toggle */}
-      <div className="mt-3 w-full max-w-[340px]">
-        <div className="flex items-center gap-1.5">
-          <div className="flex flex-1 items-center justify-between gap-1.5 p-1 rounded-xl bg-secondary/40 border border-border">
-            <button
-              type="button"
-              onClick={() => setActiveSide('front')}
-              className={cn(
-                'flex-1 flex items-center justify-center gap-2 h-8 rounded-lg text-[11px] font-bold uppercase tracking-[0.12em] transition-all duration-150',
-                activeSide === 'front'
-                  ? 'bg-foreground text-background shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-background/50'
-              )}
-            >
-              <FlipHorizontal className="w-3.5 h-3.5" strokeWidth={2.25} />
-              Front
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveSide('back')}
-              className={cn(
-                'flex-1 flex items-center justify-center gap-2 h-8 rounded-lg text-[11px] font-bold uppercase tracking-[0.12em] transition-all duration-150',
-                activeSide === 'back'
-                  ? 'bg-foreground text-background shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-background/50'
-              )}
-            >
-              <FlipHorizontal className="w-3.5 h-3.5 rotate-180" strokeWidth={2.25} />
-              Back
-            </button>
-          </div>
+      {/* Front / Back Switcher + Grid Toggle (Fuji SegmentedControl & IconButton) */}
+      <div className="mt-2.5 w-full max-w-[340px] flex items-center gap-2 no-print">
+        <SegmentedControl
+          value={activeSide}
+          onValueChange={(val) => setActiveSide(val)}
+          className="flex-1 grid grid-cols-2"
+          options={[
+            {
+              value: 'front',
+              label: (
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider">
+                  <FlipHorizontal className="w-3.5 h-3.5" strokeWidth={2.25} />
+                  Front
+                </span>
+              ),
+            },
+            {
+              value: 'back',
+              label: (
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider">
+                  <FlipHorizontal className="w-3.5 h-3.5 rotate-180" strokeWidth={2.25} />
+                  Back
+                </span>
+              ),
+            },
+          ]}
+        />
 
-          <button
-            type="button"
-            onClick={toggleGrid}
-            title="Tampilkan / sembunyikan panduan grid"
-            className={cn(
-              'inline-flex h-10 w-11 shrink-0 items-center justify-center rounded-xl border text-muted-foreground transition-all duration-150',
-              isGridVisible
-                ? 'border-border bg-secondary/60 text-foreground'
-                : 'border-border/70 bg-card hover:bg-muted/50 hover:text-foreground'
-            )}
-          >
-            <Grid3X3 className="w-4 h-4" strokeWidth={2} />
-          </button>
-        </div>
+        <IconButton
+          size="md"
+          appearance={isGridVisible ? 'contained' : 'bordered'}
+          aria-label="Tampilkan atau sembunyikan panduan grid"
+          title="Tampilkan / sembunyikan panduan grid"
+          onClick={toggleGrid}
+        >
+          <Grid3X3 className="w-4 h-4" strokeWidth={2} />
+        </IconButton>
       </div>
     </Card>
   );

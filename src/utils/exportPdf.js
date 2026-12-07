@@ -1,54 +1,129 @@
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 
-// Helper function to capture HTML element to sharp Canvas
-export async function captureElementToCanvas(element, scale = 3.5) {
-  if (!element) return null;
+// Serialize DOM captures so concurrent exports never interfere with each other
+let captureQueue = Promise.resolve();
 
-  // Sembunyikan garis grid sementara jika ada
-  const gridEl = element.querySelector('.layer-grid');
-  const originalGridDisplay = gridEl ? gridEl.style.display : null;
-  if (gridEl) gridEl.style.display = 'none';
+const NEUTRAL_FILTER_PATTERN =
+  /^brightness\(100%\)\s+contrast\(100%\)\s+saturate\(100%\)\s+hue-rotate\(0deg\)\s+sepia\(0%\)\s+grayscale\(0%\)\s+blur\(0px\)$/;
 
-  // Simpan properti gaya awal
-  const prevStyle = {
-    opacity: element.style.opacity,
-    visibility: element.style.visibility,
-    transition: element.style.transition,
-    borderRadius: element.style.borderRadius,
-  };
+function hasActiveCssFilter(filterStr) {
+  if (!filterStr) return false;
+  const trimmed = filterStr.trim();
+  if (!trimmed || trimmed === 'none') return false;
+  return !NEUTRAL_FILTER_PATTERN.test(trimmed);
+}
 
-  // Pastikan elemen ber-opacity 1 dan terlihat saat proses capture html2canvas
-  element.style.transition = 'none';
-  element.style.visibility = 'visible';
-  element.style.opacity = '1';
-  element.style.borderRadius = '0px';
+/**
+ * Bake CSS filter of an already-loaded <img> into a PNG data URL
+ * because html2canvas v1.4.1 ignores CSS `filter` properties.
+ */
+function bakeFilteredImageToDataUrl(img, filterStr) {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  if (!w || !h) return null;
+
+  const offscreen = document.createElement('canvas');
+  offscreen.width = w;
+  offscreen.height = h;
+  const ctx = offscreen.getContext('2d');
+  if (!ctx) return null;
 
   try {
-    const canvas = await html2canvas(element, {
-      scale: scale,
-      useCORS: true,
-      allowTaint: true,
-      backgroundColor: '#ffffff',
-      logging: false,
-      windowWidth: element.offsetWidth || 340,
-      windowHeight: element.offsetHeight || 539,
-    });
-    return canvas;
+    ctx.filter = filterStr;
+    ctx.drawImage(img, 0, 0, w, h);
+    return offscreen.toDataURL('image/png');
   } catch (err) {
-    console.error('Gagal saat capture element to canvas:', err);
-    throw err;
-  } finally {
-    // Kembalikan gaya awal
-    element.style.opacity = prevStyle.opacity;
-    element.style.visibility = prevStyle.visibility;
-    element.style.transition = prevStyle.transition;
-    element.style.borderRadius = prevStyle.borderRadius;
-    if (gridEl) gridEl.style.display = originalGridDisplay || '';
+    console.warn('Could not bake CSS filter onto canvas:', err);
+    return null;
   }
 }
 
-// Helper: Rotasi canvas 90 derajat searah jarum jam untuk slot landscape A4
+// Capture HTML element to sharp Canvas without mutating live DOM styles
+export function captureElementToCanvas(element, scale = 3.5) {
+  const run = async () => {
+    if (!element) return null;
+
+    // Pre-bake any CSS-filtered images (e.g. photo color presets & sliders)
+    const sourceImgs = Array.from(element.querySelectorAll('img'));
+    const bakedImages = new Map();
+
+    sourceImgs.forEach((img, index) => {
+      const filterStr = img.style.filter || window.getComputedStyle(img).filter;
+      if (hasActiveCssFilter(filterStr) && img.complete && img.naturalWidth > 0) {
+        const baked = bakeFilteredImageToDataUrl(img, filterStr);
+        if (baked) {
+          bakedImages.set(index, baked);
+        }
+      }
+    });
+
+    try {
+      const canvas = await html2canvas(element, {
+        scale,
+        useCORS: true,
+        allowTaint: false,
+        backgroundColor: '#ffffff',
+        logging: false,
+        width: 340,
+        height: 538.5,
+        onclone: async (_clonedDoc, clonedEl) => {
+          // Ensure wrapper transform on mobile does not shrink the captured card
+          const stageWrapper = clonedEl.closest('.card-stage-wrapper');
+          if (stageWrapper) {
+            stageWrapper.style.transform = 'none';
+          }
+
+          // Force target card visible in the clone (even when capturing the inactive side)
+          clonedEl.style.transition = 'none';
+          clonedEl.style.visibility = 'visible';
+          clonedEl.style.opacity = '1';
+          clonedEl.style.borderRadius = '0px';
+
+          // Hide guide grid in the clone
+          const clonedGrid = clonedEl.querySelector('.layer-grid');
+          if (clonedGrid) {
+            clonedGrid.style.display = 'none';
+          }
+
+          // Swap baked filtered images into the cloned DOM and wait for decode
+          if (bakedImages.size > 0) {
+            const clonedImgs = Array.from(clonedEl.querySelectorAll('img'));
+            const decodePromises = [];
+
+            bakedImages.forEach((dataUrl, index) => {
+              const clonedImg = clonedImgs[index];
+              if (!clonedImg) return;
+              clonedImg.style.filter = 'none';
+              decodePromises.push(
+                new Promise((resolve) => {
+                  clonedImg.onload = () => resolve();
+                  clonedImg.onerror = () => resolve();
+                  clonedImg.src = dataUrl;
+                  if (clonedImg.complete && clonedImg.naturalWidth > 0) {
+                    resolve();
+                  }
+                })
+              );
+            });
+
+            await Promise.all(decodePromises);
+          }
+        },
+      });
+      return canvas;
+    } catch (err) {
+      console.error('Gagal saat capture element to canvas:', err);
+      throw err;
+    }
+  };
+
+  const next = captureQueue.then(run, run);
+  captureQueue = next.catch(() => {});
+  return next;
+}
+
+// Rotate canvas 90 degrees clockwise for landscape A4 print slots
 export function rotateCanvas90Deg(canvas) {
   if (!canvas || !canvas.width || !canvas.height) return canvas;
   const rotCanvas = document.createElement('canvas');
@@ -64,6 +139,7 @@ export function rotateCanvas90Deg(canvas) {
 // 1. Export Ultra-HD PNG (300+ DPI)
 export async function exportCardPng(element, filename = 'ID_Card.png') {
   const canvas = await captureElementToCanvas(element, 4);
+  if (!canvas) throw new Error('Elemen kartu tidak ditemukan untuk ekspor PNG.');
   const link = document.createElement('a');
   link.download = filename;
   link.href = canvas.toDataURL('image/png', 1.0);
@@ -73,6 +149,7 @@ export async function exportCardPng(element, filename = 'ID_Card.png') {
 // 2. Export Single CR80 Card PDF (54 x 85.6 mm)
 export async function exportSingleCardPdf(element, filename = 'ID_Card.pdf') {
   const canvas = await captureElementToCanvas(element, 3.5);
+  if (!canvas) throw new Error('Elemen kartu tidak ditemukan untuk ekspor PDF.');
   const imgData = canvas.toDataURL('image/png', 1.0);
 
   const pdf = new jsPDF({
@@ -85,7 +162,7 @@ export async function exportSingleCardPdf(element, filename = 'ID_Card.pdf') {
   pdf.save(filename);
 }
 
-// 3. Export Lembar A4 Berisi 10 ID Card (Standar 2 Kolom x 5 Baris = 10 Kartu per Lembar)
+// 3. Export A4 Sheet of up to 10 ID Cards (2 Columns x 5 Rows = 10 Cards per Sheet)
 export async function exportA4BatchTenCardsPdf({
   cardList = [],
   defaultFrontElement = null,
@@ -99,70 +176,60 @@ export async function exportA4BatchTenCardsPdf({
     format: 'a4', // 210 x 297 mm
   });
 
-  // Ambil data default front & back jika diperlukan
-  let defaultFrontImg = null;
-  let defaultBackImg = null;
+  const hasQueuedCards = cardList.length > 0;
 
-  if (defaultFrontElement) {
+  // Capture current preview front only when queue is empty (direct print of 10 copies)
+  let defaultFrontImg = null;
+  if (!hasQueuedCards && defaultFrontElement) {
     const fCanvas = await captureElementToCanvas(defaultFrontElement, 3.5);
+    if (!fCanvas) throw new Error('Gagal merender kanvas tampak depan.');
     const rCanvas = rotateCanvas90Deg(fCanvas);
     defaultFrontImg = rCanvas.toDataURL('image/png', 1.0);
   }
 
-  if (defaultBackElement) {
+  // Capture default back card if needed as fallback
+  let defaultBackImg = null;
+  const needsDefaultBack =
+    includeBackPage &&
+    defaultBackElement &&
+    (!hasQueuedCards || cardList.some((item) => !item?.backImage));
+
+  if (needsDefaultBack) {
     const bCanvas = await captureElementToCanvas(defaultBackElement, 3.5);
-    const rCanvas = rotateCanvas90Deg(bCanvas);
-    defaultBackImg = rCanvas.toDataURL('image/png', 1.0);
+    if (bCanvas) {
+      const rCanvas = rotateCanvas90Deg(bCanvas);
+      defaultBackImg = rCanvas.toDataURL('image/png', 1.0);
+    }
   }
 
-  // Dimensi grid 10 kartu pada A4 (2 kolom x 5 baris)
-  // Slot kartu landscape: 85.6 mm (lebar) x 54 mm (tinggi)
+  // Grid dimensions for 10 landscape cards on A4 (2 columns x 5 rows)
+  // Landscape card slot: 85.6 mm (width) x 54 mm (height)
   const cardW = 85.6;
   const cardH = 54;
   const colGap = 8;
   const rowGap = 4;
 
   const totalGridW = 2 * cardW + colGap; // 179.2 mm
-  const startX = (210 - totalGridW) / 2; // 15.4 mm (margin kiri-kanan simetris)
+  const startX = (210 - totalGridW) / 2; // 15.4 mm
 
   const totalGridH = 5 * cardH + 4 * rowGap; // 286 mm
-  const startY = (297 - totalGridH) / 2; // 5.5 mm (margin atas-bawah simetris)
+  const startY = (297 - totalGridH) / 2; // 5.5 mm
 
-  // Mode hemat 1 lembar: 5 kartu depan + 5 kartu belakang pada slot tersisa.
-  // Dipakai saat antrean tepat 5 kartu agar tidak membuat PDF 2 halaman.
-  if (includeBackPage && defaultBackImg && cardList.length === 5) {
-    for (let slot = 0; slot < 10; slot++) {
-      const col = slot % 2;
-      const row = Math.floor(slot / 2);
-      const x = startX + col * (cardW + colGap);
-      const y = startY + row * (cardH + rowGap);
-      const isFront = slot < 5;
-      const cardItem = cardList[slot % 5];
-      const imgToDraw = isFront ? cardItem.frontImage : (cardItem.backImage || defaultBackImg);
-      if (imgToDraw) {
-        pdf.addImage(imgToDraw, 'PNG', x, y, cardW, cardH, undefined, 'FAST');
-        drawCropMarks(pdf, x, y, cardW, cardH);
-      }
-    }
-    pdf.save(filename);
-    return;
-  }
-
-  // ================= HALAMAN 1: 10 KARTU DEPAN =================
+  // ================= PAGE 1: FRONT CARDS =================
   for (let slot = 0; slot < 10; slot++) {
     const col = slot % 2;
     const row = Math.floor(slot / 2);
     const x = startX + col * (cardW + colGap);
     const y = startY + row * (cardH + rowGap);
 
-    const cardItem = cardList[slot];
-    let imgToDraw = cardItem ? cardItem.frontImage : defaultFrontImg;
+    const cardItem = hasQueuedCards ? cardList[slot] : null;
+    const imgToDraw = hasQueuedCards ? cardItem?.frontImage : defaultFrontImg;
 
     if (imgToDraw) {
       pdf.addImage(imgToDraw, 'PNG', x, y, cardW, cardH, undefined, 'FAST');
       drawCropMarks(pdf, x, y, cardW, cardH);
     } else {
-      // Slot kosong dengan garis putus-putus
+      // Empty dashed placeholder slot
       pdf.setDrawColor(203, 213, 225);
       pdf.setLineDashPattern([2, 2], 0);
       pdf.rect(x, y, cardW, cardH);
@@ -174,23 +241,32 @@ export async function exportA4BatchTenCardsPdf({
     }
   }
 
-  // ================= HALAMAN 2: 10 KARTU BELAKANG (UNTUK DUPLEX / BOLAK-BALIK) =================
-  if (includeBackPage && defaultBackImg) {
+  // ================= PAGE 2: BACK CARDS (DUPLEX-ALIGNED) =================
+  const hasAnyBackToDraw =
+    includeBackPage &&
+    (Boolean(defaultBackImg) || cardList.some((item) => Boolean(item?.backImage)));
+
+  if (hasAnyBackToDraw) {
     pdf.addPage('a4', 'portrait');
 
     for (let slot = 0; slot < 10; slot++) {
+      // Skip empty slots when printing a partial queue so ink is not wasted
+      if (hasQueuedCards && !cardList[slot]) continue;
+
       const originalCol = slot % 2;
-      // Kolom dibalik (0 -> 1, 1 -> 0) agar tepat simetris saat dicetak bolak-balik (duplex print)
+      // Flip column (0 -> 1, 1 -> 0) for accurate duplex (double-sided) alignment
       const flippedCol = 1 - originalCol;
       const row = Math.floor(slot / 2);
       const x = startX + flippedCol * (cardW + colGap);
       const y = startY + row * (cardH + rowGap);
 
-      const cardItem = cardList[slot];
-      const imgToDraw = cardItem && cardItem.backImage ? cardItem.backImage : defaultBackImg;
+      const cardItem = hasQueuedCards ? cardList[slot] : null;
+      const imgToDraw = cardItem?.backImage || defaultBackImg;
 
-      pdf.addImage(imgToDraw, 'PNG', x, y, cardW, cardH, undefined, 'FAST');
-      drawCropMarks(pdf, x, y, cardW, cardH);
+      if (imgToDraw) {
+        pdf.addImage(imgToDraw, 'PNG', x, y, cardW, cardH, undefined, 'FAST');
+        drawCropMarks(pdf, x, y, cardW, cardH);
+      }
     }
   }
 
@@ -202,6 +278,7 @@ export async function exportA4SheetPdf({
   frontElement,
   backElement,
   personName = 'Karyawan',
+  companyTemplate = 'gesit',
   filename = 'ID_Card_Print_Sheet_A4.pdf',
 }) {
   const pdf = new jsPDF({
@@ -210,11 +287,14 @@ export async function exportA4SheetPdf({
     format: 'a4', // 210 x 297 mm
   });
 
-  // Header Dokumen
+  const companyHeader =
+    companyTemplate === 'gnr' ? 'GESIT NATURAL RESOURCES' : 'THE GESIT COMPANIES';
+
+  // Document Header
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(14);
   pdf.setTextColor(15, 23, 42);
-  pdf.text('LEMBAR CETAK ID CARD RESMI - THE GESIT COMPANIES', 15, 18);
+  pdf.text(`LEMBAR CETAK ID CARD RESMI - ${companyHeader}`, 15, 18);
 
   pdf.setFont('helvetica', 'normal');
   pdf.setFontSize(9);
@@ -226,10 +306,10 @@ export async function exportA4SheetPdf({
     hour: '2-digit',
     minute: '2-digit',
   });
-  pdf.text(`Nama: ${personName.toUpperCase()}  |  Dicetak: ${printDate}`, 15, 25);
+  pdf.text(`Nama: ${(personName || 'Karyawan').toUpperCase()}  |  Dicetak: ${printDate}`, 15, 25);
   pdf.text('Standar Kartu: CR80 (54 x 85.6 mm). Cetak pada skala 100% (Actual Size).', 15, 30);
 
-  // Garis Pembatas Header
+  // Header Divider
   pdf.setDrawColor(226, 232, 240);
   pdf.setLineWidth(0.5);
   pdf.line(15, 34, 195, 34);
@@ -241,6 +321,7 @@ export async function exportA4SheetPdf({
   // Render Front Card
   if (frontElement) {
     const frontCanvas = await captureElementToCanvas(frontElement, 3.5);
+    if (!frontCanvas) throw new Error('Gagal merender kanvas tampak depan.');
     const frontImg = frontCanvas.toDataURL('image/png', 1.0);
     const posX = 38;
 
@@ -256,6 +337,7 @@ export async function exportA4SheetPdf({
   // Render Back Card
   if (backElement) {
     const backCanvas = await captureElementToCanvas(backElement, 3.5);
+    if (!backCanvas) throw new Error('Gagal merender kanvas tampak belakang.');
     const backImg = backCanvas.toDataURL('image/png', 1.0);
     const posX = 118;
 
@@ -268,7 +350,7 @@ export async function exportA4SheetPdf({
     drawCropMarks(pdf, posX, startY, cardW, cardH);
   }
 
-  // Petunjuk Pemotongan di Bawah
+  // Cutting Instructions
   const guideY = startY + cardH + 18;
   pdf.setDrawColor(241, 245, 249);
   pdf.setFillColor(248, 250, 252);
@@ -289,27 +371,27 @@ export async function exportA4SheetPdf({
   pdf.save(filename);
 }
 
-// Helper: Menggambar Crop Marks (Garis potong sudut percetakan)
+// Draw corner crop marks for print cutting
 function drawCropMarks(pdf, x, y, w, h) {
-  const markLen = 3.5; // panjang garis 3.5mm
-  const offset = 1.5; // jarak 1.5mm dari tepi kartu
+  const markLen = 3.5;
+  const offset = 1.5;
 
-  pdf.setDrawColor(148, 163, 184); // warna slate abu-abu
+  pdf.setDrawColor(148, 163, 184);
   pdf.setLineWidth(0.2);
 
-  // Kiri Atas
+  // Top-Left
   pdf.line(x - offset - markLen, y, x - offset, y);
   pdf.line(x, y - offset - markLen, x, y - offset);
 
-  // Kanan Atas
+  // Top-Right
   pdf.line(x + w + offset, y, x + w + offset + markLen, y);
   pdf.line(x + w, y - offset - markLen, x + w, y - offset);
 
-  // Kiri Bawah
+  // Bottom-Left
   pdf.line(x - offset - markLen, y + h, x - offset, y + h);
   pdf.line(x, y + h + offset, x, y + h + offset + markLen);
 
-  // Kanan Bawah
+  // Bottom-Right
   pdf.line(x + w + offset, y + h, x + w + offset + markLen, y + h);
   pdf.line(x + w, y + h + offset, x + w, y + h + offset + markLen);
 }

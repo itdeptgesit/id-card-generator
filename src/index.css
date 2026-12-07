@@ -1,79 +1,65 @@
-@tailwind base;
+@layer properties, theme, reset, base, fuji, components, utilities;
+
+@import "@fujiui/react/styles.css";
+@import "./tailwind-base.css" layer(base);
+
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
-  :root {
-    /* ChatGPT Light Mode */
-    --background: 0 0% 100%; /* #ffffff */
-    --foreground: 0 0% 9%; /* #171717 */
-
-    --card: 0 0% 100%; /* #ffffff */
-    --card-foreground: 0 0% 9%;
-
-    --popover: 0 0% 100%;
-    --popover-foreground: 0 0% 9%;
-
-    --primary: 0 0% 9%; /* #171717 crisp black button */
-    --primary-foreground: 0 0% 100%; /* #ffffff */
-
-    --secondary: 0 0% 95%; /* #f4f4f4 */
-    --secondary-foreground: 0 0% 9%;
-
-    --muted: 0 0% 96%;
-    --muted-foreground: 0 0% 45%; /* #737373 */
-
-    --accent: 0 0% 93%;
-    --accent-foreground: 0 0% 9%;
-
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 0 0% 98%;
-
-    --border: 0 0% 88%; /* #e0e0e0 */
-    --input: 0 0% 88%;
-    --ring: 0 0% 20%;
-
-    --radius: 0.75rem;
+@layer reset {
+  *,
+  ::before,
+  ::after {
+    box-sizing: border-box;
+    border-width: 0;
+    border-style: solid;
+    border-color: var(--fuji-border);
   }
 
-  .dark {
-    /* ChatGPT Dark Mode (Monochrome / Charcoal as shown in official UI) */
-    --background: 0 0% 8.5%; /* #161616 / #0d0d0d - Deep black ChatGPT canvas */
-    --foreground: 0 0% 94%; /* #f0f0f0 - Crisp text */
+  html {
+    line-height: 1.5;
+    -webkit-text-size-adjust: 100%;
+  }
 
-    --card: 0 0% 13%; /* #212121 - ChatGPT modal and panel surface */
-    --card-foreground: 0 0% 94%;
+  body {
+    margin: 0;
+    background-color: var(--fuji-background);
+    color: var(--fuji-foreground);
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
 
-    --popover: 0 0% 13%; /* #212121 */
-    --popover-foreground: 0 0% 94%;
+  h1,
+  h2,
+  h3,
+  h4,
+  p {
+    margin: 0;
+  }
 
-    --primary: 0 0% 98%; /* #fafafa - Iconic white button on dark surface */
-    --primary-foreground: 0 0% 9%; /* #171717 */
+  img,
+  svg,
+  canvas {
+    display: block;
+    max-width: 100%;
+  }
 
-    --secondary: 0 0% 18.5%; /* #2f2f2f - ChatGPT inputs & secondary buttons */
-    --secondary-foreground: 0 0% 94%;
+  button,
+  input {
+    font-family: inherit;
+    color: inherit;
+  }
 
-    --muted: 0 0% 16%; /* #292929 */
-    --muted-foreground: 0 0% 65%; /* #a6a6a6 - ChatGPT muted labels */
-
-    --accent: 0 0% 21%; /* #353535 */
-    --accent-foreground: 0 0% 98%;
-
-    --destructive: 0 72% 51%;
-    --destructive-foreground: 0 0% 98%;
-
-    --border: 0 0% 22%; /* #383838 / rgba(255,255,255,0.12) */
-    --input: 0 0% 22%;
-    --ring: 0 0% 80%;
+  button {
+    background-color: transparent;
+    background-image: none;
   }
 }
 
-@layer base {
-  * {
-    @apply border-border;
-  }
-  body {
-    @apply bg-background text-foreground antialiased transition-colors duration-200;
-    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-  }
+/* Improve Slider thumb visibility against dark surfaces */
+[data-fuji-theme="dark"] div:has(> input[type="range"]),
+[data-fuji-theme="dark"] [role="slider"] {
+  background-color: #f4f4f2;
+  border-color: rgba(255, 255, 255, 0.9);
 }

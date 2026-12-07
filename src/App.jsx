@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
+import { useToast } from '@fujiui/react';
 import Header from './components/Header';
 import CardPreview from './components/CardPreview';
 import FormControls from './components/FormControls';
@@ -9,47 +10,16 @@ import EraserModal from './components/EraserModal';
 import ExportBar from './components/ExportBar';
 import './App.css';
 
-export default function App() {
-  const frontCardRef = useRef(null);
-  const backCardRef = useRef(null);
+const DEFAULT_CARD_DATA = {
+  name: 'NAMA LENGKAP',
+  department: 'DIVISI',
+  nameFontSize: 22,
+  deptFontSize: 14,
+  nameColor: '#000000',
+  deptColor: '#BE913B',
+  textAlign: 'left',
+};
 
-  // Tema Aplikasi (Light / Dark Mode)
-  const [theme, setTheme] = useState(() => {
-    return localStorage.getItem('idcard_theme') || 'dark';
-  });
-
-  useEffect(() => {
-    const root = document.documentElement;
-    if (theme === 'dark') {
-      root.classList.add('dark');
-      root.classList.remove('light');
-    } else {
-      root.classList.remove('dark');
-      root.classList.add('light');
-    }
-    localStorage.setItem('idcard_theme', theme);
-  }, [theme]);
-
-  const toggleTheme = () => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-  };
-
-  const [activeSide, setActiveSide] = useState('front'); // 'front' | 'back'
-  const [isGridVisible, setIsGridVisible] = useState(true);
-  const [companyTemplate, setCompanyTemplate] = useState('gesit'); // 'gesit' | 'gnr'
-
-  // Data Identitas Kartu
-  const [cardData, setCardData] = useState({
-    name: 'NAMA LENGKAP',
-    department: 'DIVISI',
-    nameFontSize: 22,
-    deptFontSize: 14,
-    nameColor: '#000000',
-    deptColor: '#BE913B',
-    textAlign: 'left',
-  });
-
-  // Konfigurasi Transformasi & Filter Foto
 const DEFAULT_PHOTO_PRESET = {
   zoom: 22,
   posX: 22,
@@ -72,86 +42,114 @@ const TEMPLATE_DEFAULTS = {
 
 const getTemplateState = (tpl) => TEMPLATE_DEFAULTS[tpl] || TEMPLATE_DEFAULTS.gesit;
 
-const initialTemplate = getTemplateState('gesit');
+export default function App() {
+  const frontCardRef = useRef(null);
+  const backCardRef = useRef(null);
+  const toast = useToast();
 
-  const [photoConfig, setPhotoConfig] = useState({
+  const [activeSide, setActiveSide] = useState('front'); // 'front' | 'back'
+  const [isGridVisible, setIsGridVisible] = useState(true);
+  const [companyTemplate, setCompanyTemplate] = useState('gesit'); // 'gesit' | 'gnr'
+
+  // Card Identity Data
+  const [cardData, setCardData] = useState({ ...DEFAULT_CARD_DATA });
+
+  const initialTemplate = getTemplateState('gesit');
+
+  const [photoConfig, setPhotoConfig] = useState(() => ({
     src: initialTemplate.src,
     ...initialTemplate.preset,
-  });
+  }));
 
   const [originalPhotoSrc, setOriginalPhotoSrc] = useState(initialTemplate.src);
   const [customBgUrl, setCustomBgUrl] = useState(null);
   const [isEraserOpen, setIsEraserOpen] = useState(false);
+  const [eraserInitialMode, setEraserInitialMode] = useState('erase');
 
-  // Antrean 10 Kartu Lembar A4
+  const openEditorWithMode = useCallback((mode) => {
+    setEraserInitialMode(mode);
+    setIsEraserOpen(true);
+  }, []);
+
+  const handleCloseEraser = useCallback(() => {
+    setIsEraserOpen(false);
+  }, []);
+
+  // 10-Card A4 Sheet Queue & In-Place Edit Tracking
   const [batchList, setBatchList] = useState([]);
+  const [editingCardId, setEditingCardId] = useState(null);
 
-  const handlePhotoChange = (updates) => {
+  const handlePhotoChange = useCallback((updates) => {
     setPhotoConfig((prev) => ({ ...prev, ...updates }));
-  };
+  }, []);
 
-  const handleNewPhotoUploaded = (newSrc) => {
+  const handleNewPhotoUploaded = useCallback((newSrc) => {
     setOriginalPhotoSrc(newSrc);
     setPhotoConfig({ src: newSrc, ...DEFAULT_PHOTO_PRESET });
-  };
+  }, []);
 
-  const handlePhotoProcessed = (processedDataUrl) => {
+  const handlePhotoProcessed = useCallback((processedDataUrl) => {
     setPhotoConfig((prev) => ({ ...prev, src: processedDataUrl }));
-  };
+  }, []);
 
-  const handleResetPhoto = () => {
+  const handleResetPhoto = useCallback(() => {
     setPhotoConfig({ src: originalPhotoSrc, ...DEFAULT_PHOTO_PRESET });
-  };
+  }, [originalPhotoSrc]);
 
-  const handleResetForNextCard = () => {
-    setCardData({
-      name: 'NAMA LENGKAP',
-      department: 'DIVISI',
-      nameFontSize: 22,
-      deptFontSize: 14,
-      nameColor: '#000000',
-      deptColor: '#BE913B',
-      textAlign: 'left',
-    });
+  const handleResetForNextCard = useCallback(() => {
+    setCardData({ ...DEFAULT_CARD_DATA });
     const t = getTemplateState(companyTemplate);
     setPhotoConfig({ src: t.src, ...t.preset });
     setOriginalPhotoSrc(t.src);
-  };
+    setEditingCardId(null);
+  }, [companyTemplate]);
 
-  const handleCompanyTemplateChange = (next) => {
+  const handleCompanyTemplateChange = useCallback((next) => {
     const t = getTemplateState(next);
     setCompanyTemplate(next);
     setOriginalPhotoSrc(t.src);
     setPhotoConfig({ src: t.src, ...t.preset });
-  };
+  }, []);
 
-  const handleEditCard = (card) => {
-    if (!card?.cardData || !card?.photoConfig) {
-      alert('Kartu lama belum punya data edit. Simpan ulang kartu ini dengan versi aplikasi terbaru.');
-      return;
-    }
-    setCardData(card.cardData);
-    setPhotoConfig(card.photoConfig);
-    setOriginalPhotoSrc(card.photoConfig.src);
-    setCustomBgUrl(card.customBgUrl || null);
-    setBatchList((prev) => prev.filter((item) => item.id !== card.id));
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  const handleEditCard = useCallback(
+    (card) => {
+      if (!card?.cardData || !card?.photoConfig) {
+        toast.add({
+          title: 'Data edit tidak tersedia',
+          description: 'Simpan ulang kartu ini dengan versi aplikasi terbaru.',
+          data: { variant: 'warning' },
+        });
+        return;
+      }
+      if (card.companyTemplate) {
+        setCompanyTemplate(card.companyTemplate);
+      }
+      setCardData({ ...DEFAULT_CARD_DATA, ...card.cardData });
+      setPhotoConfig({ ...DEFAULT_PHOTO_PRESET, ...card.photoConfig });
+      setOriginalPhotoSrc(card.originalPhotoSrc || card.photoConfig.src);
+      setCustomBgUrl(card.customBgUrl || null);
+      setEditingCardId(card.id);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [toast]
+  );
+
+  const handleCancelEdit = useCallback(() => {
+    handleResetForNextCard();
+  }, [handleResetForNextCard]);
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen fuji-glass-atmosphere">
       {/* Header */}
       <Header
         companyTemplate={companyTemplate}
         setCompanyTemplate={handleCompanyTemplateChange}
-        theme={theme}
-        toggleTheme={toggleTheme}
       />
 
       {/* Main Grid Layout */}
       <main className="max-w-7xl mx-auto px-3 sm:px-4 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-8 items-start">
-        {/* Kolom Kiri: Formulir & Kontrol Editing */}
-        <div className="flex flex-col gap-3 sm:gap-4">
+        {/* Left Column: Form & Editing Controls */}
+        <div className="flex flex-col gap-3 sm:gap-4 no-print">
           <FormControls
             cardData={cardData}
             onChange={setCardData}
@@ -165,21 +163,21 @@ const initialTemplate = getTemplateState('gesit');
             onNewPhotoUploaded={handleNewPhotoUploaded}
             onResetPhoto={handleResetPhoto}
             originalPhotoSrc={originalPhotoSrc}
-            onOpenRetouch={() => setIsEraserOpen(true)}
+            onOpenRetouch={() => openEditorWithMode('smooth')}
           />
 
           <BackgroundTools
             currentPhotoSrc={photoConfig.src}
             originalPhotoSrc={originalPhotoSrc}
             onPhotoProcessed={handlePhotoProcessed}
-            onOpenEraser={() => setIsEraserOpen(true)}
+            onOpenEraser={() => openEditorWithMode('erase')}
             customBgUrl={customBgUrl}
             onCustomBgChange={setCustomBgUrl}
           />
         </div>
 
-        {/* Kolom Kanan: Kanvas Preview CR80 */}
-        <div className="flex flex-col items-center lg:sticky lg:top-20 self-start">
+        {/* Right Column: CR80 Preview Canvas */}
+        <div className="flex flex-col items-center lg:sticky lg:top-20 self-start print-only-card-container">
           <CardPreview
             cardRef={frontCardRef}
             backCardRef={backCardRef}
@@ -196,13 +194,17 @@ const initialTemplate = getTemplateState('gesit');
         </div>
       </main>
 
-      {/* Antrean & Cetak Lembar A4 */}
-      <div className="max-w-7xl mx-auto px-3 sm:px-4 mt-4 sm:mt-6">
+      {/* Queue & A4 Sheet Printing */}
+      <div className="max-w-7xl mx-auto px-3 sm:px-4 mt-4 sm:mt-6 no-print">
         <BatchPrintManager
           frontRef={frontCardRef}
           backRef={backCardRef}
           cardData={cardData}
           photoConfig={photoConfig}
+          originalPhotoSrc={originalPhotoSrc}
+          companyTemplate={companyTemplate}
+          editingCardId={editingCardId}
+          onCancelEdit={handleCancelEdit}
           onResetForNextCard={handleResetForNextCard}
           onEditCard={handleEditCard}
           customBgUrl={customBgUrl}
@@ -211,21 +213,22 @@ const initialTemplate = getTemplateState('gesit');
         />
       </div>
 
-      {/* Bar Ekspor Tunggal */}
+      {/* Single Export Bar */}
       <ExportBar
         frontRef={frontCardRef}
         backRef={backCardRef}
         activeSide={activeSide}
         personName={cardData.name}
+        companyTemplate={companyTemplate}
       />
 
       {/* Footer */}
-      <footer className="mt-8 sm:mt-12 py-4 sm:py-6 px-3 sm:px-4 border-t border-border/60 bg-card/50 backdrop-blur-sm text-center">
+      <footer className="mt-8 sm:mt-12 py-4 sm:py-6 px-3 sm:px-4 border-t border-border bg-card text-center no-print">
         <div className="max-w-7xl mx-auto flex flex-col gap-1 items-center">
           <p className="text-xs sm:text-sm font-medium text-muted-foreground">
             Copyright © {new Date().getFullYear()} <strong className="text-foreground font-semibold">IT Gesit</strong> • Developed by <strong className="text-foreground font-semibold">Mr Siarudin</strong>
           </p>
-          <p className="text-[10px] sm:text-xs text-muted-foreground/60">
+          <p className="text-[10px] sm:text-xs text-muted-foreground/70">
             The Gesit Companies • ID Card Studio Pro
           </p>
         </div>
@@ -233,9 +236,10 @@ const initialTemplate = getTemplateState('gesit');
 
       <EraserModal
         isOpen={isEraserOpen}
-        onClose={() => setIsEraserOpen(false)}
+        onClose={handleCloseEraser}
         currentPhotoSrc={photoConfig.src}
         originalPhotoSrc={originalPhotoSrc}
+        initialMode={eraserInitialMode}
         onSave={handlePhotoProcessed}
       />
     </div>
